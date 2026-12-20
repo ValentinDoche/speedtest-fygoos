@@ -1,0 +1,72 @@
+<div align="center">
+
+<img src="package/ICON_256.PNG" width="96" alt="Speedtest icon">
+
+# Speedtest for FygoOS
+
+Test your NAS's internet speed (download, upload, ping) from the FygoOS desktop, on demand or on a schedule, with a history and a Prometheus endpoint.
+
+[![Release](https://img.shields.io/github/v/release/ValentinDoche/speedtest-fygoos?include_prereleases&label=release)](../../releases/latest)
+
+</div>
+
+## Features
+
+- **Two providers**: Cloudflare (nearest Cloudflare site, nothing to set up) and iperf3 (public iperf3 servers, or `iperf3 -s` on a PC of your network). No third-party binary, no license to accept.
+- **Live test**: ping and jitter, then download and upload, shown as they run.
+- **History**: averages, a chart and the list of tests over 7, 30 or 90 days, CSV export.
+- **Automatic runs**: every 30 min to 24 h, Cloudflare, iperf3 or both, with quiet hours.
+- **Prometheus**: `/metrics` endpoint (off by default), with an optional bearer token.
+- **Opens in a FygoOS window**, for admins, and follows the FygoOS theme. One package for ARM64 and x86-64, no Docker.
+
+## Install
+
+1. Download `speedtest.fpk` from the [latest release](../../releases/latest), or [build it](#build).
+2. In FygoOS, open **App Center → Manual install** and pick the file. The package is unsigned, so FygoOS shows a warning.
+3. Open **Speedtest** from the desktop and press **Start**.
+
+## Port and external access
+
+- The app listens on a port (default 9798): on the NAS only, or on your network with **External access** (app settings). The port serves the app and `/metrics`.
+- Tests and settings can only be changed from the FygoOS window, by an admin. Through the port, the app is view-only.
+- The FygoOS window shares the FygoOS origin; the port serves plain HTTP (use HTTPS through a reverse proxy beyond your network).
+- Settings and history are in the **Speedtest** shared folder (`config.json`, `results.jsonl`). The metrics token is stored there too.
+
+### Prometheus
+
+Turn on `/metrics` in the **Metrics** page and External access in the app settings, then:
+
+```yaml
+- job_name: speedtest
+  scrape_interval: 5m
+  static_configs:
+    - targets: ['<nas>:9798']
+```
+
+With a token, add `authorization: { credentials: <token> }`. Metrics: `speedtest_download_bits_per_second`, `speedtest_upload_bits_per_second`, `speedtest_ping_seconds`, `speedtest_jitter_seconds` (last successful test per provider), `speedtest_last_run_timestamp_seconds`, `speedtest_up`, `speedtest_runs_total`.
+
+## Updates
+
+New versions come as new packages. Settings and history are kept. When you uninstall, you choose whether to keep them or delete them.
+
+## Build
+
+Requires Go and [fnpack](https://developer.fnnas.com).
+
+```bash
+FNPACK=/path/to/fnpack bash build.sh
+```
+
+Output: `dist/speedtest.fpk`. `tests/integration.sh` installs and runs the x86 package the way FygoOS does. Live provider tests: `SPEEDTEST_LIVE=1 SPEEDTEST_IPERF=ping.online.net:5200-5209 go test -run Live -v ./speedtest` in `src`.
+
+## How it works
+
+- **Cloudflare**: `speed.cloudflare.com` (`/meta`, `/__down`, `/__up`), 6 connections for 10 s each way. Ping and jitter are the TCP round-trip time and its variation that Cloudflare measures on the connection.
+- **iperf3**: a Go client speaking the iperf3 protocol (TCP, 4 streams, 10 s each way, download in reverse mode). Upload speed comes from the server's byte count. Ping is the TCP connection time. Servers given as `host`, `host:port` or `host:first-last` (a busy port is skipped).
+- The first 2 s of each direction are left out (TCP slow start).
+- The server uses [gateway-fygoos](https://github.com/ValentinDoche/gateway-fygoos) for the FygoOS window and the port.
+
+## Credits
+
+- [Cloudflare speed test](https://speed.cloudflare.com) endpoints.
+- [iperf3](https://github.com/esnet/iperf) protocol (ESnet), and the operators of public iperf3 servers.
