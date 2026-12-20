@@ -1,0 +1,54 @@
+name: Check gateway-fygoos updates
+
+on:
+  schedule:
+    # Every 8 hours from midnight Paris time (UTC+1; 01:00, 09:00, 17:00 in summer).
+    - cron: "0 23,7,15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare with the latest gateway-fygoos tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(git ls-remote --tags --refs https://github.com/ValentinDoche/gateway-fygoos.git \
+            | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          current=$(sed -n 's#.*github.com/ValentinDoche/gateway-fygoos \(v[^ ]*\).*#\1#p' src/go.mod | head -n 1)
+          echo "Pinned: $current, gateway: $latest"
+          [ -n "$latest" ] && [ -n "$current" ] || { echo "Cannot read the versions."; exit 1; }
+
+          newest=$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)
+          if [ "$latest" = "$current" ] || [ "$newest" = "$current" ]; then
+            echo "Up to date."
+            exit 0
+          fi
+
+          title="gateway-fygoos $latest is available"
+          if gh issue list --state all --search "\"$title\" in:title" --json number --jq '.[].number' | grep -q .; then
+            echo "Issue already exists."
+            exit 0
+          fi
+
+          if grep -q '^tool github.com/ValentinDoche/gateway-fygoos' src/go.mod; then
+            cmd="go get -tool github.com/ValentinDoche/gateway-fygoos/cmd/gateway@$latest"
+          else
+            cmd="go get github.com/ValentinDoche/gateway-fygoos@$latest"
+          fi
+
+          gh issue create \
+            --title "$title" \
+            --assignee "${{ github.repository_owner }}" \
+            --body "gateway-fygoos $latest is out (pinned: $current).
+
+          Changes: https://github.com/ValentinDoche/gateway-fygoos/compare/$current...$latest
+
+          To update: in \`src\`, run \`$cmd\`, then \`./build.sh\`, \`tests/integration.sh\`, test on the NAS and publish a release."
