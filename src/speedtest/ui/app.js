@@ -1,0 +1,507 @@
+// Speedtest window: Test, History, Schedule, Metrics. State comes from
+// GET api/state (every 2 s, every 0.5 s during a test); changes are POSTs.
+(function () {
+  "use strict";
+
+  var ICONS = {
+    logo: "M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0",
+    test: "M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0",
+    history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2",
+    schedule: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+    metrics: "M22 12h-4l-3 9L9 3l-3 9H2",
+    down: "M12 4v14M6 12l6 6 6-6",
+    up: "M12 20V6M6 12l6-6 6 6",
+    tick: "M5 12l5 5 9-10",
+    cross: "M6 6l12 12M18 6L6 18",
+    play: "M8 5l11 7-11 7z",
+    dot: "M12 12h.01",
+    file: "M12 4v12M7 11l5 5 5-5M5 20h14",
+    copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+    renew: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"
+  };
+  var PAGES = [
+    { id: "test", label: "Test" },
+    { id: "history", label: "History" },
+    { id: "schedule", label: "Schedule" },
+    { id: "metrics", label: "Metrics" }
+  ];
+  var NAMES = { cloudflare: "Cloudflare", iperf3: "iperf3", both: "Both" };
+  var EVERY = { 30: "30 min", 60: "1 h", 180: "3 h", 360: "6 h", 720: "12 h", 1440: "24 h" };
+  var ARC = "M60.4 239.6A127 127 0 1 1 239.6 239.6";
+
+  var app = document.getElementById("app");
+  var state = null, lastJSON = "", timer = null;
+  var ui = {
+    provider: null, server: null, error: "", busy: false, scale: 1000,
+    histProvider: "all", histDays: 30, history: null, historyKey: "", lastResultID: 0,
+    preview: "", copied: ""
+  };
+
+  // ---------- Helpers ----------
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function icon(name, size, width) {
+    return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" ' +
+      'stroke="currentColor" stroke-width="' + (width || 1.8) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="' + ICONS[name] + '"></path></svg>';
+  }
+  function mbps(bps) {
+    var v = bps / 1e6;
+    return v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+  }
+  function ms(v) { return v >= 10 ? v.toFixed(0) : v.toFixed(1); }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function hhmm(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function day(d) { return MONTHS[d.getMonth()] + " " + d.getDate(); }
+  function when(iso) {
+    var d = new Date(iso), now = new Date();
+    if (d.toDateString() === now.toDateString()) return "Today " + hhmm(d);
+    return day(d) + " " + hhmm(d);
+  }
+  function inMin(iso) {
+    var m = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
+    if (m < 1) return "now";
+    if (m < 60) return "in " + m + " min";
+    var h = Math.floor(m / 60);
+    return "in " + h + " h" + (m % 60 ? " " + (m % 60) + " min" : "");
+  }
+  function agoS(iso) {
+    var s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+    if (s < 60) return s + " s ago";
+    if (s < 3600) return Math.floor(s / 60) + " min ago";
+    if (s < 86400) return Math.floor(s / 3600) + " h ago";
+    return Math.floor(s / 86400) + " d ago";
+  }
+  function dis(on) { return on ? "" : " disabled"; }
+  function seg(action, items, current, label, cls, enabled) {
+    return '<div class="seg' + (cls ? " " + cls : "") + '" role="group" aria-label="' + esc(label) + '">' +
+      items.map(function (it) {
+        return '<button type="button" data-action="' + action + '" data-v="' + esc(it[0]) + '" aria-pressed="' +
+          (String(it[0]) === String(current)) + '"' + dis(enabled !== false) + ">" + esc(it[1]) + "</button>";
+      }).join("") + "</div>";
+  }
+  function sw(action, on, label, enabled) {
+    return '<button type="button" class="switch" role="switch" aria-checked="' + !!on + '" aria-label="' + esc(label) +
+      '" data-action="' + action + '"' + dis(enabled) + "></button>";
+  }
+
+  // Theme: follow FygoOS (same origin through the gateway), else the browser.
+  function applyTheme() {
+    var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    try {
+      if (window.parent !== window) dark = window.parent.document.body.getAttribute("theme-mode") === "dark";
+    } catch (e) { /* not in a FygoOS window */ }
+    document.documentElement.classList.toggle("dark", dark);
+  }
+  function watchTheme() {
+    applyTheme();
+    try {
+      if (window.parent !== window) {
+        new MutationObserver(applyTheme).observe(window.parent.document.body, { attributes: true, attributeFilter: ["theme-mode"] });
+        return;
+      }
+    } catch (e) { /* not in a FygoOS window */ }
+    if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+  }
+
+  // ---------- Server ----------
+  function api(path, body) {
+    var opts = body === undefined ? { cache: "no-store" } : {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "speedtest" },
+      body: JSON.stringify(body)
+    };
+    return fetch("api/" + path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok) throw new Error(data.error || "Request failed.");
+        return data;
+      });
+    });
+  }
+  function setState(s) {
+    state = s;
+    if (ui.provider === null) ui.provider = s.config.provider;
+    if (ui.server === null) ui.server = s.config.iperfServer;
+    // A finished test: reload the history.
+    var newest = 0;
+    Object.keys(s.last).forEach(function (k) { newest = Math.max(newest, s.last[k].id); });
+    if (newest !== ui.lastResultID) { ui.lastResultID = newest; ui.historyKey = ""; }
+  }
+  function refresh() {
+    return api("state").then(function (s) {
+      var json = JSON.stringify(s);
+      if (json !== lastJSON) { lastJSON = json; setState(s); render(); }
+    }).catch(function () { /* keep the last state */ }).then(schedule);
+  }
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(refresh, state && state.live.running ? 500 : 2000);
+  }
+  function change(path, body) {
+    ui.busy = true; ui.error = ""; render();
+    return api(path, body).then(function (s) {
+      ui.busy = false; lastJSON = JSON.stringify(s); setState(s); render(); schedule();
+    }).catch(function (e) {
+      ui.busy = false; ui.error = e.message; render();
+    });
+  }
+  function settings(body) { return change("settings", body); }
+  function loadHistory() {
+    var key = ui.histDays + ":" + ui.lastResultID;
+    if (key === ui.historyKey) return;
+    ui.historyKey = key;
+    api("history?days=" + ui.histDays).then(function (list) { ui.history = list; render(); })
+      .catch(function () { ui.history = []; render(); });
+  }
+  function loadPreview() {
+    if (!state || !state.canEdit) return;
+    fetch("api/metrics-preview", { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; })
+      .then(function (t) { if (t !== ui.preview) { ui.preview = t; render(); } }).catch(function () {});
+  }
+
+  function page() {
+    var h = location.hash.replace("#", "");
+    return PAGES.some(function (p) { return p.id === h; }) ? h : "test";
+  }
+
+  // ---------- Shell ----------
+  function render() {
+    if (!state) { app.innerHTML = ""; return; }
+    var a = document.activeElement;
+    if (a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
+    var p = page();
+    if (p === "history") loadHistory();
+    var body = { test: testPage, history: historyPage, schedule: schedulePage, metrics: metricsPage }[p]();
+    app.innerHTML = side(p) + '<div class="main">' + body + "</div>";
+    if (p === "history") drawChart();
+  }
+  function side(current) {
+    var s = state.config.schedule, next = state.nextRun;
+    var tip = s.on && next ? "Next auto run " + hhmm(new Date(next)) : "Auto runs off";
+    return '<nav class="side" aria-label="Sections"><div class="logo">' +
+      '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Speedtest"><path d="' +
+      ICONS.logo + '"></path></svg></div>' +
+      PAGES.map(function (p) {
+        return '<a href="#' + p.id + '" aria-label="' + p.label + '" title="' + p.label + '"' +
+          (p.id === current ? ' aria-current="page"' : "") + ">" + icon(p.id, 20) + "</a>";
+      }).join("") +
+      '<div class="grow"></div><span class="dot' + (s.on && next ? " on" : "") + '" role="img" aria-label="' + esc(tip) +
+      '" title="' + esc(tip) + '"><span></span></span></nav>';
+  }
+  function top(title, right) {
+    return '<header class="top"><h1>' + title + '</h1><div class="grow"></div>' +
+      (state.canEdit ? "" : '<span class="chip">View only</span>') + (right || "") + "</header>";
+  }
+  function notice() { return ui.error ? '<div class="notice" role="alert">' + esc(ui.error) + "</div>" : ""; }
+
+  // ---------- Test ----------
+  function niceScale(v) {
+    var steps = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 100000];
+    for (var i = 0; i < steps.length; i++) if (v <= steps[i] * 0.95) return steps[i];
+    return steps[steps.length - 1];
+  }
+  function testPage() {
+    var live = state.live, running = live.running, p = running ? live.provider : ui.provider;
+    var last = state.last[p], shown = running ? live.partial : (last || null);
+    var phase = running ? live.phase : "done";
+    var order = ["ping", "download", "upload"], at = order.indexOf(phase);
+
+    // Steps: done / now / failed / waiting. A failed test names its phase
+    // ("download: …").
+    var failedAt = !running && shown && shown.error ? Math.max(0, order.indexOf(String(shown.error).split(":")[0])) : -1;
+    var steps = order.map(function (s, i) {
+      var st = "";
+      if (running) st = i < at ? "ok" : i === at ? "now" : "";
+      else if (failedAt >= 0) st = i < failedAt ? "ok" : i === failedAt ? "bad" : "";
+      else if (shown) st = "ok";
+      var ic = st === "ok" ? "tick" : st === "now" ? "play" : st === "bad" ? "cross" : "dot";
+      return '<span class="chip ' + st + '">' + icon(ic, 12, 2.6) + s.charAt(0).toUpperCase() + s.slice(1) + "</span>";
+    }).join("");
+    var status;
+    if (running) status = phase.charAt(0).toUpperCase() + phase.slice(1) + " · " + Math.floor(live.elapsed) + " s";
+    else if (shown && shown.error) status = '<span class="bad" title="' + esc(shown.error) + '">Failed · ' + hhmm(new Date(shown.time)) + "</span>";
+    else if (shown) status = "Done · " + when(shown.time);
+    else status = "Ready";
+
+    // Gauge: live rate during download/upload, else the download result.
+    var value = 0, name = "Download";
+    if (running && (phase === "download" || phase === "upload")) { value = live.rate; name = phase === "upload" ? "Upload" : "Download"; }
+    else if (running) { name = "Ping"; }
+    else if (shown && !shown.error) value = shown.down;
+    var mb = value / 1e6;
+    if (!running) ui.scale = niceScale(Math.max(mb, 100));
+    else if (mb > ui.scale * 0.95) ui.scale = niceScale(mb);
+    var pct = Math.min(100, (mb / ui.scale) * 100);
+    var big = running && phase === "ping" ? "—" : value ? mbps(value) : "—";
+    var color = name === "Upload" ? "var(--up)" : "var(--accent)";
+    var scale = ui.scale >= 1000 ? ui.scale / 1000 + " Gbps" : ui.scale + " Mbps";
+
+    var edit = state.canEdit && !ui.busy;
+    var server = p === "iperf3"
+      ? '<input class="input" list="presets" data-action="server" aria-label="iperf3 server" placeholder="host:port" style="width:220px" value="' +
+        esc(ui.server) + '"' + dis(edit && !running) + '><datalist id="presets">' +
+        state.iperfPresets.map(function (s) { return '<option value="' + esc(s) + '">'; }).join("") + "</datalist>"
+      : '<button type="button" class="btn" disabled title="Nearest Cloudflare site" style="min-width:150px">Auto</button>';
+    var controls = '<div class="controls">' +
+      seg("provider", [["cloudflare", "Cloudflare"], ["iperf3", "iperf3"]], p, "Provider", "lg", edit && !running) +
+      server + '<div class="grow"></div>' +
+      (running
+        ? '<button type="button" class="btn primary" data-action="stop" style="min-width:120px"' + dis(state.canEdit) + ">Stop</button>"
+        : '<button type="button" class="btn primary" data-action="start" style="min-width:120px"' + dis(edit) + ">Start</button>") +
+      "</div>";
+
+    var gauge = '<div class="gauge"><svg width="300" height="262" viewBox="0 0 300 262" role="img" aria-label="' +
+      esc(name + " " + big + " Mbps") + '"><path d="' + ARC + '" fill="none" stroke="var(--track)" stroke-width="16" stroke-linecap="round"></path>' +
+      (pct > 0 ? '<path d="' + ARC + '" fill="none" stroke="' + color + '" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="' +
+        pct.toFixed(1) + ' 100"></path>' : "") +
+      '</svg><div class="val"><div class="big num">' + big + '</div><div class="muted" style="margin-top:6px;font-weight:500">' +
+      (name === "Ping" ? "Ping" : "Mbps · " + name) + "</div></div>" +
+      '<span class="scale num" style="left:44px">0</span><span class="scale num" style="right:30px">' + scale + "</span></div>";
+
+    function stat(kind, label, v, unit) {
+      var has = v !== null && v !== undefined && v !== 0;
+      return '<section class="card stat"><span class="tint ' + kind + '">' + icon(kind, 22, 2) + "</span><div>" +
+        '<div class="lbl">' + label + '</div><div><span class="v num' + (has ? "" : " wait") + '">' + (has ? v : "—") +
+        '</span><span class="u">' + unit + "</span></div></div></section>";
+    }
+    var d = shown || {};
+    var downV = d.down ? mbps(d.down) : null, upV = d.up ? mbps(d.up) : null;
+    if (running && phase === "download" && live.rate) downV = mbps(live.rate);
+    if (running && phase === "upload" && live.rate) upV = mbps(live.rate);
+    var stats = '<div class="stats">' + stat("down", "Download", downV, "Mbps") + stat("up", "Upload", upV, "Mbps") +
+      '<section class="card stat pingcard"><div style="display:flex;align-items:center;gap:16px"><span class="tint ping">' + icon("metrics", 22, 2) +
+      '</span><div><div class="lbl">Ping</div><div><span class="v num' + (d.ping ? "" : " wait") + '">' + (d.ping ? ms(d.ping) : "—") +
+      '</span><span class="u">ms</span></div></div></div><div><div class="lbl">Jitter</div><div><span class="v num' + (d.ping ? "" : " wait") + '">' +
+      (d.ping ? ms(d.jitter) : "—") + '</span><span class="u">ms</span></div></div></section>' +
+      '<section class="card isp"><div><span class="muted">ISP</span><b title="' + esc(d.isp) + '">' + esc(d.isp || "—") +
+      '</b></div><div><span class="muted">Public IP</span><b class="num" title="' + esc(d.ip) + '">' + esc(d.ip || "—") +
+      '</b></div><div style="min-width:0"><span class="muted">Server</span><b title="' + esc(d.server) + '">' +
+      esc((running ? live.server : d.server) || "—") + "</b></div></section></div>";
+
+    return top("Speed test") + '<div class="content">' + notice() + '<div class="test"><section class="card gaugecard">' +
+      '<div class="steps">' + steps + '<div class="grow"></div><span class="num small muted">' + status + "</span></div>" +
+      '<div class="grow"></div>' + gauge + '<div class="grow"></div>' + controls + "</section>" + stats + "</div></div>";
+  }
+
+  // ---------- History ----------
+  function filtered() {
+    return (ui.history || []).filter(function (r) { return ui.histProvider === "all" || r.provider === ui.histProvider; });
+  }
+  function historyPage() {
+    var list = filtered(), ok = list.filter(function (r) { return !r.error; });
+    function avg(f) { return ok.length ? ok.reduce(function (s, r) { return s + f(r); }, 0) / ok.length : 0; }
+    function kpi(label, v, unit) {
+      return '<section class="card kpi"><div class="lbl">' + label + '</div><div><span class="v num">' + v +
+        '</span><span class="u">' + unit + "</span></div></section>";
+    }
+    var kpis = '<div class="kpis">' +
+      kpi("Avg down", ok.length ? mbps(avg(function (r) { return r.down; })) : "—", "Mbps") +
+      kpi("Avg up", ok.length ? mbps(avg(function (r) { return r.up; })) : "—", "Mbps") +
+      kpi("Avg ping", ok.length ? ms(avg(function (r) { return r.ping; })) : "—", "ms") +
+      kpi("Tests", list.length, "") + "</div>";
+    var chart = '<section class="card chartcard"><div class="legend"><span><i></i>Download</span><span><i class="up"></i>Upload</span>' +
+      '<div class="grow"></div><span>Mbps</span></div><svg class="chart" id="chart" role="img" aria-label="Download and upload over the last ' +
+      ui.histDays + ' days"></svg></section>';
+    var rows = list.slice().reverse().map(function (r) {
+      var fail = !!r.error;
+      return "<tr><td class=\"num\">" + esc(when(r.time)) + "</td><td>" + esc(NAMES[r.provider] || r.provider) + '</td><td class="srv" title="' +
+        esc(r.server) + '">' + esc(r.server || "—") + "</td>" +
+        (fail
+          ? '<td class="r bad" colspan="1" title="' + esc(r.error) + '"><b>Failed</b></td><td class="r muted">—</td><td class="r muted">—</td>'
+          : '<td class="r num"><b>' + mbps(r.down) + '</b></td><td class="r num"><b>' + mbps(r.up) + '</b></td><td class="r num">' + ms(r.ping) + " ms</td>") +
+        '<td class="muted">' + (r.trigger === "auto" ? "Auto" : "Manual") + "</td></tr>";
+    }).join("");
+    var table = '<section class="card tablecard">' + (ui.history === null ? "" : list.length
+      ? '<table><thead><tr><th scope="col" style="width:20%">Date</th><th scope="col" style="width:12%">Provider</th><th scope="col" style="width:22%">Server</th>' +
+        '<th scope="col" class="r" style="width:13%">Down</th><th scope="col" class="r" style="width:13%">Up</th><th scope="col" class="r" style="width:10%">Ping</th>' +
+        '<th scope="col" style="width:10%">Run</th></tr></thead><tbody>' + rows + "</tbody></table>"
+      : '<div class="empty">No tests yet</div>') + "</section>";
+    var right = seg("histprovider", [["all", "All"], ["cloudflare", "Cloudflare"], ["iperf3", "iperf3"]], ui.histProvider, "Provider") +
+      seg("histdays", [[7, "7d"], [30, "30d"], [90, "90d"]], ui.histDays, "Range") +
+      '<a class="btn" href="api/export.csv?days=' + ui.histDays + '" download>' + icon("file", 16, 2) + "CSV</a>";
+    return top("History", right) + '<div class="content">' + kpis + chart + table + "</div>";
+  }
+  function drawChart() {
+    var svg = document.getElementById("chart");
+    if (!svg) return;
+    var W = Math.max(300, Math.round(svg.getBoundingClientRect().width)), H = 140, L = 44, R = 6, T = 10, B = 110;
+    var now = Date.now(), from = now - ui.histDays * 86400000;
+    var list = filtered(), ok = list.filter(function (r) { return !r.error; });
+    var max = 0;
+    ok.forEach(function (r) { max = Math.max(max, r.down / 1e6, r.up / 1e6); });
+    // Four round steps above the highest value.
+    var steps = [2.5, 5, 10, 25, 50, 100, 125, 250, 500, 750, 1000, 1250, 2500, 5000, 10000, 25000], step = steps[steps.length - 1];
+    for (var k = 0; k < steps.length; k++) if (steps[k] * 4 >= max * 1.05) { step = steps[k]; break; }
+    var top = step * 4;
+    function X(t) { return L + (W - R - L) * (new Date(t).getTime() - from) / (now - from); }
+    function Y(v) { return B - (B - T) * Math.min(v / 1e6, top) / top; }
+    var out = [];
+    for (var i = 0; i <= 4; i++) {
+      var y = T + (B - T) * i / 4, v = top * (4 - i) / 4;
+      out.push('<path d="M' + L + " " + y + "H" + W + '" stroke="var(--line)" stroke-width="1"></path>');
+      out.push('<text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + (v >= 1000 ? (v / 1000) + " G" : v) + "</text>");
+    }
+    out.push('<path d="M' + L + " " + B + "H" + W + '" stroke="var(--muted)" stroke-width="1"></path>');
+    for (i = 0; i <= 4; i++) {
+      var t = from + (now - from) * i / 4, x = L + (W - L) * i / 4;
+      out.push('<path d="M' + x + " " + B + "v4" + '" stroke="var(--muted)" stroke-width="1"></path>');
+      out.push('<text x="' + x + '" y="130" text-anchor="' + (i === 0 ? "start" : i === 4 ? "end" : "middle") + '">' + day(new Date(t)) + "</text>");
+    }
+    function line(f) { return ok.map(function (r, i) { return (i ? "L" : "M") + X(r.time).toFixed(1) + " " + Y(f(r)).toFixed(1); }).join(""); }
+    if (ok.length > 1) {
+      var d = line(function (r) { return r.down; });
+      out.push('<path d="' + d + "L" + X(ok[ok.length - 1].time).toFixed(1) + " " + B + "L" + X(ok[0].time).toFixed(1) + " " + B + 'Z" fill="var(--area)"></path>');
+      out.push('<path d="' + d + '" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"></path>');
+      out.push('<path d="' + line(function (r) { return r.up; }) + '" fill="none" stroke="var(--up)" stroke-width="2" stroke-dasharray="6 4" stroke-linejoin="round"></path>');
+    }
+    ok.forEach(function (r) {
+      if (ok.length > 30) return;
+      out.push('<circle cx="' + X(r.time).toFixed(1) + '" cy="' + Y(r.down).toFixed(1) + '" r="2.5" fill="var(--accent)"></circle>');
+    });
+    list.forEach(function (r) {
+      if (r.error) out.push('<circle cx="' + X(r.time).toFixed(1) + '" cy="' + B + '" r="4" fill="var(--card)" stroke="var(--bad)" stroke-width="2"><title>' + esc(r.error) + "</title></circle>");
+    });
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.innerHTML = out.join("");
+  }
+
+  // ---------- Schedule ----------
+  function schedulePage() {
+    var c = state.config, s = c.schedule, edit = state.canEdit && !ui.busy;
+    var hours = [];
+    for (var h = 0; h < 24; h++) hours.push(h);
+    function hourSelect(action, v) {
+      return '<select class="select num" data-action="' + action + '" aria-label="' + (action === "quietfrom" ? "From" : "To") + '"' + dis(edit && s.quietOn) + ">" +
+        hours.map(function (x) { return '<option value="' + x + '"' + (x === v ? " selected" : "") + ">" + pad(x) + ":00</option>"; }).join("") + "</select>";
+    }
+    var keep = '<select class="select" data-action="keep" aria-label="Keep history"' + dis(edit) + ">" +
+      state.keepOptions.map(function (d) {
+        return '<option value="' + d + '"' + (d === c.keepDays ? " selected" : "") + ">" + (d ? d + " days" : "Forever") + "</option>";
+      }).join("") + "</select>";
+    var form = '<section class="card form' + (s.on ? "" : " off") + '">' +
+      '<div class="row"><span class="k">Every</span>' + seg("every", state.intervals.map(function (m) { return [m, EVERY[m] || m + " min"]; }), s.every, "Interval", "", edit) + "</div>" +
+      '<div class="row"><span class="k">Provider</span>' + seg("schedprovider", [["cloudflare", "Cloudflare"], ["iperf3", "iperf3"], ["both", "Both"]], s.provider, "Provider", "", edit) + "</div>" +
+      '<div class="row"><span class="k">iperf3 server</span><input class="input" list="presets" data-action="schedserver" aria-label="iperf3 server" style="width:260px" value="' +
+        esc(c.iperfServer) + '"' + dis(edit) + '><datalist id="presets">' + state.iperfPresets.map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist></div>" +
+      '<div class="row"><span class="k">Quiet hours</span>' + sw("quiet", s.quietOn, "Quiet hours", edit) + hourSelect("quietfrom", s.quietFrom) +
+        '<span class="muted">–</span>' + hourSelect("quietto", s.quietTo) + "</div>" +
+      '<div class="row"><span class="k">Keep</span>' + keep + "</div></section>";
+    var next = state.nextRun ? new Date(state.nextRun) : null;
+    var nextCard = '<section class="card next"><div class="lbl">Next run</div><div style="display:flex;align-items:baseline;gap:10px;margin-top:4px">' +
+      '<span class="v num">' + (s.on && next ? hhmm(next) : "Off") + '</span><span class="muted num" style="font-weight:500">' +
+      (s.on && next ? (next.toDateString() === new Date().toDateString() ? "" : day(next) + " · ") + inMin(state.nextRun) + " · " + NAMES[s.provider] : "") +
+      '</span></div><div class="grow"></div><div><button type="button" class="btn" data-action="runnow"' + dis(edit && !state.live.running) + ">Run now</button></div></section>";
+    var runs = state.recent.map(function (r) {
+      var fail = !!r.error;
+      return '<li><span class="when num">' + esc(when(r.time)) + '</span><span class="grow num" style="font-weight:500' + (fail ? ";color:var(--muted)" : "") + '"' +
+        (fail ? ' title="' + esc(r.error) + '"' : "") + ">" + (fail ? esc(NAMES[r.provider] + " · " + shortErr(r.error)) : mbps(r.down) + " / " + mbps(r.up) + " Mbps") +
+        '</span><span class="chip sm ' + (fail ? "bad" : "ok") + '">' + icon(fail ? "cross" : "tick", 11, 2.8) + (fail ? "Failed" : "OK") + "</span></li>";
+    }).join("");
+    var runsCard = '<section class="card runs"><div class="lbl">Last runs</div>' +
+      (runs ? "<ul>" + runs + "</ul>" : '<div class="empty small">No automatic runs yet</div>') + "</section>";
+    return top("Schedule", '<span style="font-weight:500">Auto runs</span>' + sw("auto", s.on, "Auto runs", edit)) +
+      '<div class="content">' + notice() + '<div class="two">' + form + '<div class="col">' + nextCard + runsCard + "</div></div></div>";
+  }
+  function shortErr(e) { e = String(e || ""); return e.length > 28 ? e.slice(0, 27) + "…" : e; }
+
+  // ---------- Metrics ----------
+  function metricsPage() {
+    var m = state.config.metrics, edit = state.canEdit && !ui.busy, token = m.token !== "";
+    var url = "http://" + location.hostname + ":" + (state.port || "PORT") + "/metrics";
+    var scrape = state.scrape
+      ? '<span class="okdot"></span><span class="num">Last scrape ' + agoS(state.scrape.time) + " · " + esc(state.scrape.from) + "</span>"
+      : '<span class="okdot idle"></span><span>No scrape yet</span>';
+    var endpoint = '<section class="card endpoint"><div class="line"><span class="lbl grow">Endpoint</span><span class="chip sm' +
+      (state.external ? " ok" : "") + '">' + (state.external ? "Network" : "NAS only") + "</span></div>" +
+      '<div class="line"><span class="field mono" title="' + esc(url) + '">' + esc(url) + "</span>" +
+      copyBtn("url", url, "Copy URL") + "</div>" +
+      '<div class="line"><span class="k">Auth</span>' + seg("auth", [["none", "None"], ["token", "Token"]], token ? "token" : "none", "Auth", "", edit) + "</div>" +
+      (token ? '<div class="line"><span class="k">Token</span><span class="field mono" style="letter-spacing:.12em">••••••••••••••••</span>' +
+        copyBtn("token", m.token, "Copy token", !state.canEdit) +
+        '<button type="button" class="btn icon" data-action="newtoken" aria-label="New token" title="New token"' + dis(edit) + ">" + icon("renew", 16, 2) + "</button></div>" : "") +
+      '<div class="line small muted">' + scrape + "</div></section>";
+    var yml = "- job_name: speedtest\n  scrape_interval: 5m\n" +
+      (token ? "  authorization:\n    credentials: " + (state.canEdit ? m.token : "TOKEN") + "\n" : "") +
+      "  static_configs:\n    - targets: ['" + location.hostname + ":" + (state.port || "PORT") + "']";
+    var ymlCard = '<section class="card codecard"><div class="line"><span class="lbl grow">prometheus.yml</span>' +
+      '<button type="button" class="btn sm" data-action="copy" data-key="yml" data-text="' + esc(yml) + '">' + (ui.copied === "yml" ? "Copied" : "Copy") + "</button></div>" +
+      '<pre class="mono">' + esc(yml) + "</pre></section>";
+    var preview = esc(ui.preview || "").replace(/^(#.*)$/gm, '<span class="c">$1</span>');
+    var previewCard = '<section class="card codecard"><div class="lbl">Preview</div><pre class="mono">' +
+      (preview || '<span class="c"># Open from the FygoOS desktop to see the preview.</span>') + "</pre></section>";
+    return top("Metrics", '<span class="mono" style="font-weight:600;font-size:14px">/metrics</span>' + sw("metrics", m.on, "/metrics endpoint", edit)) +
+      '<div class="content">' + notice() + '<div class="two' + (m.on ? "" : " off") + '" style="grid-template-columns:1fr 1.1fr">' +
+      '<div class="mcol">' + endpoint + ymlCard + "</div>" + previewCard + "</div></div>";
+  }
+  function copyBtn(key, text, label, disabled) {
+    return '<button type="button" class="btn icon" data-action="copy" data-key="' + key + '" data-text="' + esc(text) + '" aria-label="' + label +
+      '" title="' + (ui.copied === key ? "Copied" : label) + '"' + dis(!disabled) + ">" + icon(ui.copied === key ? "tick" : "copy", 16, 2) + "</button>";
+  }
+  function copy(key, text) {
+    function done() { ui.copied = key; render(); setTimeout(function () { ui.copied = ""; render(); }, 1500); }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else fallback();
+    function fallback() {
+      var t = document.createElement("textarea");
+      t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.appendChild(t); t.select();
+      try { document.execCommand("copy"); done(); } catch (e) { /* nothing to do */ }
+      document.body.removeChild(t);
+    }
+  }
+
+  // ---------- Events ----------
+  function sched(patch) {
+    var s = Object.assign({}, state.config.schedule, patch);
+    return settings({ schedule: s });
+  }
+  app.addEventListener("click", function (e) {
+    var el = e.target.closest("[data-action]");
+    if (!el || el.disabled) return;
+    var a = el.getAttribute("data-action"), v = el.getAttribute("data-v");
+    switch (a) {
+      case "provider": ui.provider = v; ui.error = ""; render(); break;
+      case "start":
+        ui.scale = 100;
+        change("run", { provider: ui.provider, server: ui.provider === "iperf3" ? ui.server : "" });
+        break;
+      case "stop": change("stop", {}); break;
+      case "histprovider": ui.histProvider = v; render(); break;
+      case "histdays": ui.histDays = +v; ui.history = null; render(); break;
+      case "auto": sched({ on: !state.config.schedule.on }); break;
+      case "every": sched({ every: +v }); break;
+      case "schedprovider": sched({ provider: v }); break;
+      case "quiet": sched({ quietOn: !state.config.schedule.quietOn }); break;
+      case "runnow": change("run-schedule", {}); break;
+      case "metrics": settings({ metricsOn: !state.config.metrics.on }).then(loadPreview); break;
+      case "auth": settings({ metricsAuth: v }); break;
+      case "newtoken": settings({ newToken: true }); break;
+      case "copy": copy(el.getAttribute("data-key"), el.getAttribute("data-text")); break;
+    }
+  });
+  app.addEventListener("input", function (e) {
+    if (e.target.getAttribute("data-action") === "server") ui.server = e.target.value;
+  });
+  app.addEventListener("change", function (e) {
+    var a = e.target.getAttribute("data-action"), v = e.target.value;
+    if (a === "quietfrom") sched({ quietFrom: +v });
+    else if (a === "quietto") sched({ quietTo: +v });
+    else if (a === "keep") settings({ keepDays: +v });
+    else if (a === "schedserver") settings({ iperfServer: v });
+    e.target.blur();
+  });
+  app.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && e.target.getAttribute("data-action") === "server") { e.target.blur(); render(); }
+  });
+  app.addEventListener("focusout", function () { setTimeout(render, 0); });
+  window.addEventListener("hashchange", function () { ui.error = ""; if (page() === "metrics") loadPreview(); render(); });
+  setInterval(function () { if (page() === "metrics") loadPreview(); }, 10000);
+
+  watchTheme();
+  refresh().then(function () { if (page() === "metrics") loadPreview(); });
+})();
