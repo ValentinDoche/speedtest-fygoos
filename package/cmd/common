@@ -1,0 +1,111 @@
+#!/bin/bash
+PID_FILE="${TRIM_PKGVAR}/server.pid"
+LOG_FILE="${TRIM_PKGVAR}/server.log"
+SETTINGS="${TRIM_PKGVAR}/settings"
+DEFAULT_PORT=9798
+
+# Show a message to the user and abort.
+fail() { echo "$1" > "$TRIM_TEMP_LOGFILE"; exit 1; }
+
+server_bin() {
+  case "$(uname -m)" in
+    aarch64|arm64) echo "${TRIM_APPDEST}/bin/speedtest-arm64" ;;
+    x86_64|amd64)  echo "${TRIM_APPDEST}/bin/speedtest-amd64" ;;
+  esac
+}
+
+# Print the server PID if it is running and really is our binary.
+server_pid() {
+  local pid
+  pid="$(head -n 1 "${PID_FILE}" 2>/dev/null | tr -d '[:space:]')"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+  case "$(readlink -f "/proc/${pid}/exe" 2>/dev/null)" in
+    "${TRIM_APPDEST}"/bin/speedtest-*) echo "$pid" ;;
+    *) return 1 ;;
+  esac
+}
+
+# The Speedtest shared folder (settings and history), else TRIM_PKGVAR.
+data_dir() {
+  local d shares=()
+  IFS=: read -ra shares <<< "${TRIM_DATA_SHARE_PATHS:-}"
+  for d in "${shares[@]}" \
+    "/var/apps/${TRIM_APPNAME:-speedtest}/shares/Speedtest" "/var/apps/${TRIM_APPNAME:-speedtest}/share/Speedtest"; do
+    case "$d" in */Speedtest) [ -d "$d" ] && { echo "$d"; return; } ;; esac
+  done
+  echo "${TRIM_PKGVAR}"
+}
+
+setting() { sed -n "s/^$1=//p" "${SETTINGS}" 2>/dev/null; }
+
+port_in_use() {
+  ss -Hltn "( sport = :$1 )" 2>/dev/null | grep -q .
+}
+
+# Write stdin to $1. The scripts may run as root: refuse a symbolic link, write
+# a temporary file in the same folder, then rename it over the target.
+safe_write() {
+  local target="$1" tmp
+  [ -L "$target" ] && fail "Cannot write $target: it is a symbolic link."
+  tmp="$(mktemp "$target.XXXXXX")" || fail "Cannot write $target."
+  if cat > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$target"; then
+    return 0
+  fi
+  rm -f "$tmp"
+  fail "Cannot write $target."
+}
+
+# Desktop entry: a FygoOS window through the gateway, or a new browser tab on
+# the external port. ui/config is read live by FygoOS (/var/apps_ui/<app>
+# links to target/ui).
+write_entry() {
+  local port mode="window" open
+  port="$(setting port)"
+  [ "$(setting port_access)" = "true" ] && [ "$(setting open_mode)" = "tab" ] && mode="tab"
+  if [ "$mode" = "tab" ]; then
+    open="\"type\": \"url\", \"protocol\": \"http\", \"port\": \"$port\", \"url\": \"/app/speedtest/\""
+  else
+    open="\"type\": \"iframe\", \"protocol\": \"\", \"gatewayPrefix\": \"/app/speedtest\", \"gatewaySocket\": \"app.sock\", \"url\": \"/app/speedtest/\""
+  fi
+  safe_write "${TRIM_APPDEST}/ui/config" <<JSON
+{
+  ".url": {
+    "speedtest.main": {
+      "title": "Speedtest",
+      "icon": "images/icon_{0}.png",
+      $open,
+      "allUsers": false,
+      "control": { "accessPerm": "readonly" }
+    }
+  }
+}
+JSON
+}
+
+# Save the wizard values for the server, which re-reads them every 5 s, then
+# update the desktop entry.
+write_settings() {
+  local access="false" port="${wizard_port:-$DEFAULT_PORT}" mode="window"
+  [ "${wizard_port_access:-false}" = "true" ] && access="true"
+  [ "${wizard_open_mode:-$(setting open_mode)}" = "tab" ] && mode="tab"
+  case "$port" in
+    ''|*[!0-9]*) fail "The port must be a number between 1024 and 65535." ;;
+  esac
+  [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] \
+    || fail "The port must be a number between 1024 and 65535."
+
+  # The port is always in use (localhost or external): check it unless we
+  # already hold it.
+  if ! { [ "$(setting port)" = "$port" ] && server_pid >/dev/null; } \
+    && port_in_use "$port"; then
+    fail "Port $port is already used on the NAS. Choose another one."
+  fi
+
+  mkdir -p "${TRIM_PKGVAR}" || fail "Cannot write ${SETTINGS}."
+  safe_write "${SETTINGS}" <<EOF
+port_access=$access
+port=$port
+open_mode=$mode
+EOF
+  write_entry
+}

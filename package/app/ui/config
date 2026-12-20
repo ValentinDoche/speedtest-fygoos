@@ -1,0 +1,15 @@
+{
+  ".url": {
+    "speedtest.main": {
+      "title": "Speedtest",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/speedtest",
+      "gatewaySocket": "app.sock",
+      "url": "/app/speedtest/",
+      "allUsers": false,
+      "control": { "accessPerm": "readonly" }
+    }
+  }
+}

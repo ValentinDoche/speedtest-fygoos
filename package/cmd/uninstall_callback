@@ -1,0 +1,11 @@
+#!/bin/bash
+# Delete the settings and the history only if the user asked to.
+. "$(dirname "$0")/common"
+if [ "${wizard_delete_data:-false}" = "true" ]; then
+  for d in "${TRIM_PKGVAR}" "$(data_dir)"; do
+    case "$d" in
+      /vol*|/var/apps/*) find "$d" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + ;;
+    esac
+  done
+fi
+exit 0

@@ -1,0 +1,5 @@
+#!/bin/bash
+# A new package brings the default desktop entry: restore the user's choice.
+. "$(dirname "$0")/common"
+[ -f "${SETTINGS}" ] && write_entry
+exit 0

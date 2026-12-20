@@ -1,0 +1,18 @@
+[
+  {
+    "stepTitle": "Uninstall Speedtest",
+    "items": [
+      {
+        "type": "radio",
+        "field": "wizard_delete_data",
+        "label": "Speedtest data",
+        "helpText": "Your test history and settings.",
+        "initValue": "false",
+        "options": [
+          { "label": "Keep it for a future reinstall", "value": "false" },
+          { "label": "Delete it (cannot be undone)", "value": "true" }
+        ]
+      }
+    ]
+  }
+]

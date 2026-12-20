@@ -1,0 +1,4 @@
+package/app/bin/
+.cache/
+dist/
+*.fpk
