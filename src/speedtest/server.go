@@ -137,12 +137,12 @@ func (a api) export(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="speedtest-`+time.Now().Format("2006-01-02")+`.csv"`)
 	w.Header().Set("Cache-Control", "no-store")
 	c := csv.NewWriter(w)
-	c.Write([]string{"time", "provider", "server", "isp", "ip", "download_mbps", "upload_mbps", "ping_ms", "jitter_ms", "trigger", "error"}) //nolint:errcheck
+	c.Write([]string{"time", "provider", "server", "isp", "ip", "download_mbps", "upload_mbps", "ping_ms", "jitter_ms", "trigger", "error", "code", "phase"}) //nolint:errcheck
 	mbps := func(v float64) string { return strconv.FormatFloat(v/1e6, 'f', 2, 64) }
 	ms := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
 	for _, x := range a.m.History(days(r)) {
 		c.Write([]string{x.Time.Format(time.RFC3339), x.Provider, csvSafe(x.Server), csvSafe(x.ISP), x.IP, //nolint:errcheck
-			mbps(x.Down), mbps(x.Up), ms(x.Ping), ms(x.Jitter), x.Trigger, csvSafe(x.Error)})
+			mbps(x.Down), mbps(x.Up), ms(x.Ping), ms(x.Jitter), x.Trigger, csvSafe(x.Error), x.Code, x.Phase})
 	}
 	c.Flush()
 }

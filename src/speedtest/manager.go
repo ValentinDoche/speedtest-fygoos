@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -242,6 +243,9 @@ func (m *Manager) run(ctx context.Context, t test, trigger string) (partial Resu
 	if err != nil {
 		out = "failed"
 		res.Error = err.Error()
+		m.mu.Lock()
+		res.Code, res.Phase = classify(err, m.live.Phase)
+		m.mu.Unlock()
 		log.Printf("%s test failed: %v", provider, err)
 	}
 	// Saved first: when the UI sees the end of the test, the result is there.
@@ -252,6 +256,36 @@ func (m *Manager) run(ctx context.Context, t test, trigger string) (partial Resu
 	m.runs[[2]string{provider, out}]++
 	m.mu.Unlock()
 	return res, false
+}
+
+// codedError is an error of a provider that knows why (a Code constant) and
+// where (a phase) the test failed.
+type codedError interface {
+	error
+	ErrorCode() string
+	ErrorPhase() string
+}
+
+// classify gives the code and the phase of a failed test. Without a
+// codedError: CodeInternal, and the phase from the message ("download: ...")
+// or else the one last reported.
+func classify(err error, reported string) (code, phase string) {
+	var c codedError
+	if errors.As(err, &c) {
+		code, phase = c.ErrorCode(), c.ErrorPhase()
+	}
+	if code == "" {
+		code = CodeInternal
+	}
+	if phase == "" {
+		phase = reported
+		for _, p := range []string{PhasePing, PhaseDownload, PhaseUpload} {
+			if strings.HasPrefix(err.Error(), p+": ") {
+				phase = p
+			}
+		}
+	}
+	return code, phase
 }
 
 // validValue: a speed or a time that can be saved (JSON has no NaN or Inf).

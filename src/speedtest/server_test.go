@@ -1,13 +1,16 @@
 package speedtest
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAnAnswerThatCannotBeWrittenIsAnError(t *testing.T) {
@@ -102,5 +105,38 @@ func TestABadScheduledServerIsRefused(t *testing.T) {
 	}
 	if got := m.Config().Schedule; got.Every != 360 || got.IperfServer != DefaultIperfServer {
 		t.Errorf("schedule = %+v", got)
+	}
+}
+
+func TestTheExportHasOneLinePerTestSafeForASpreadsheet(t *testing.T) {
+	m := newManager(t)
+	at := time.Now().Add(-time.Hour)
+	for _, r := range []Result{
+		{ID: 1, Time: at.AddDate(0, 0, -40), Provider: Cloudflare},
+		{ID: 2, Time: at, Provider: Cloudflare, Server: "Paris (CDG)", ISP: "=cmd()", IP: "192.0.2.1", Down: 938_204_000, Up: 5e8, Ping: 7.123, Jitter: 1, Trigger: Auto},
+		{ID: 3, Time: at, Provider: Iperf3, Server: "@lan, \"pc\"", Trigger: Manual, Error: "-refused", Code: CodeRefused, Phase: PhasePing},
+	} {
+		if err := m.store.Add(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := call(port(m), "GET", testPrefix+"/api/export.csv?days=30", "")
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/csv") ||
+		!strings.Contains(w.Header().Get("Content-Disposition"), ".csv") {
+		t.Fatalf("code %d, headers %v", w.Code, w.Header())
+	}
+	rows, err := csv.NewReader(w.Body).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	when := at.Format(time.RFC3339)
+	want := [][]string{
+		// New columns go at the end: spreadsheets made with 1.0.0 still work.
+		{"time", "provider", "server", "isp", "ip", "download_mbps", "upload_mbps", "ping_ms", "jitter_ms", "trigger", "error", "code", "phase"},
+		{when, "cloudflare", "Paris (CDG)", "'=cmd()", "192.0.2.1", "938.20", "500.00", "7.12", "1.00", "auto", "", "", ""},
+		{when, "iperf3", "'@lan, \"pc\"", "", "", "0.00", "0.00", "0.00", "0.00", "manual", "'-refused", "refused", "ping"},
+	}
+	if !slices.EqualFunc(rows, want, slices.Equal[[]string]) {
+		t.Fatalf("rows = %q\nwant   %q", rows, want)
 	}
 }

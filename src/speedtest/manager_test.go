@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"strings"
@@ -294,6 +295,42 @@ func TestImpossibleValuesMakeAFailedTest(t *testing.T) {
 			}
 			if again := openStore(t, m.store.path).Since(time.Time{}); len(again) != 1 {
 				t.Errorf("after a restart: %+v", again)
+			}
+		})
+	}
+}
+
+// coded is an error that knows its code and phase.
+type coded struct{ code, phase string }
+
+func (c coded) Error() string      { return "dial tcp 192.0.2.1:5201: refused" }
+func (c coded) ErrorCode() string  { return c.code }
+func (c coded) ErrorPhase() string { return c.phase }
+
+func TestAFailedTestTellsWhyAndWhere(t *testing.T) {
+	for name, c := range map[string]struct {
+		err         error
+		code, phase string
+	}{
+		"coded":                     {coded{CodeRefused, PhasePing}, CodeRefused, PhasePing},
+		"coded, wrapped":            {fmt.Errorf("download: %w", coded{CodeRefused, PhasePing}), CodeRefused, PhasePing},
+		"coded, no phase":           {fmt.Errorf("download: %w", coded{CodeTimeout, ""}), CodeTimeout, PhaseDownload},
+		"phase in the message":      {errors.New("download: boom"), CodeInternal, PhaseDownload},
+		"no phase in the message":   {errors.New("boom"), CodeInternal, PhaseUpload}, // the last reported
+		"a phase later in the text": {errors.New("boom in ping: x"), CodeInternal, PhaseUpload},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := scripted(t, fixed{r: Result{Ping: 7}, err: c.err}, fake{})
+			if err := m.Start(Cloudflare, "", Manual); err != nil {
+				t.Fatal(err)
+			}
+			m.wait()
+			h := openStore(t, m.store.path).Since(time.Time{})
+			if len(h) != 1 || h[0].Code != c.code || h[0].Phase != c.phase || h[0].Error != c.err.Error() {
+				t.Fatalf("saved = %+v, want code %s, phase %s and the raw error", h, c.code, c.phase)
+			}
+			if r := m.View(true, "").Live.Partial; r.Code != c.code || r.Phase != c.phase {
+				t.Errorf("live.partial = %+v", r)
 			}
 		})
 	}
