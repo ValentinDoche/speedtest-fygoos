@@ -20,7 +20,7 @@ server_pid() {
   pid="$(head -n 1 "${PID_FILE}" 2>/dev/null | tr -d '[:space:]')"
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
   case "$(readlink -f "/proc/${pid}/exe" 2>/dev/null)" in
-    "${TRIM_APPDEST}"/bin/speedtest-*) echo "$pid" ;;
+    "$(readlink -f "${TRIM_APPDEST}")"/bin/speedtest-*) echo "$pid" ;;
     *) return 1 ;;
   esac
 }
