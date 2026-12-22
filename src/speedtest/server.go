@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -100,10 +101,15 @@ func (a api) canEdit(r *http.Request) bool {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	b, err := json.Marshal(v) // before the status: a failure must not look like an answer
+	if err != nil {
+		log.Printf("answer: %v", err)
+		code, b = http.StatusInternalServerError, []byte(`{"error":"Something went wrong. See the log of the app."}`)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v) //nolint:errcheck // the client may be gone
+	w.Write(append(b, '\n')) //nolint:errcheck // the client may be gone
 }
 
 func writeError(w http.ResponseWriter, code int, msg string) {

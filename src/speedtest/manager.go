@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"path/filepath"
 	"sync"
 	"time"
@@ -209,6 +210,10 @@ func (m *Manager) run(ctx context.Context, t test, trigger string) (partial Resu
 	res, err := t.p.Run(ctx, server, func(phase string, rate float64, partial Result) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		dropBadValues(&partial)
+		if !validValue(rate) {
+			rate = 0
+		}
 		if phase != m.live.Phase {
 			m.phaseStart = m.opts.Now()
 		}
@@ -220,6 +225,9 @@ func (m *Manager) run(ctx context.Context, t test, trigger string) (partial Resu
 	res.ID, res.Time, res.Provider, res.Trigger = start.UnixMilli(), start, provider, trigger
 	if res.Server == "" {
 		res.Server = server
+	}
+	if bad := dropBadValues(&res); bad != "" && err == nil {
+		err = fmt.Errorf("%s: impossible value measured", bad)
 	}
 	if ctx.Err() != nil {
 		// Stopped: not a result, whatever the provider returned.
@@ -242,6 +250,26 @@ func (m *Manager) run(ctx context.Context, t test, trigger string) (partial Resu
 	m.runs[[2]string{provider, out}]++
 	m.mu.Unlock()
 	return res, false
+}
+
+// validValue: a speed or a time that can be saved (JSON has no NaN or Inf).
+func validValue(v float64) bool { return v >= 0 && !math.IsInf(v, 1) }
+
+// dropBadValues sets impossible values to 0 and tells the phase of the first
+// one ("" when all are good).
+func dropBadValues(r *Result) (phase string) {
+	for _, v := range []struct {
+		value *float64
+		phase string
+	}{{&r.Ping, PhasePing}, {&r.Jitter, PhasePing}, {&r.Down, PhaseDownload}, {&r.Up, PhaseUpload}} {
+		if !validValue(*v.value) {
+			*v.value = 0
+			if phase == "" {
+				phase = v.phase
+			}
+		}
+	}
+	return phase
 }
 
 // stoppedResult is what a stopped test had measured, from the provider's

@@ -2,8 +2,10 @@ package speedtest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -249,5 +251,50 @@ func TestStoppingTheServerEndsTheSeriesAndRefusesNewTests(t *testing.T) {
 	}
 	if err := m.Start(Cloudflare, "", Manual); !errors.Is(err, ErrBusy) {
 		t.Errorf("Start while the server stops = %v", err)
+	}
+}
+
+// fixed is a provider answering r after reporting it.
+type fixed struct {
+	r    Result
+	rate float64
+	err  error
+}
+
+func (f fixed) Run(_ context.Context, _ string, report Report) (Result, error) {
+	report(PhaseUpload, f.rate, f.r)
+	return f.r, f.err
+}
+
+func TestImpossibleValuesMakeAFailedTest(t *testing.T) {
+	for name, c := range map[string]struct {
+		r    Result
+		want string
+	}{
+		"infinite upload":   {Result{Ping: 7, Down: 9e8, Up: math.Inf(1)}, "upload: "},
+		"NaN download":      {Result{Ping: 7, Down: math.NaN(), Up: 5e8}, "download: "},
+		"negative download": {Result{Ping: 7, Down: -1, Up: 5e8}, "download: "},
+		"NaN ping":          {Result{Ping: math.NaN(), Down: 9e8, Up: 5e8}, "ping: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := scripted(t, fixed{r: c.r, rate: math.Inf(1)}, fake{})
+			if err := m.Start(Cloudflare, "", Manual); err != nil {
+				t.Fatal(err)
+			}
+			m.wait()
+			h := m.History(0)
+			if len(h) != 1 || !strings.HasPrefix(h[0].Error, c.want) {
+				t.Fatalf("history = %+v, want a failed test", h)
+			}
+			if _, err := json.Marshal(m.View(true, "")); err != nil {
+				t.Errorf("api/state: %v", err)
+			}
+			if out := m.Metrics(); !strings.Contains(out, `speedtest_up{provider="cloudflare"} 0`) || strings.Contains(out, "speedtest_ping_seconds{") {
+				t.Errorf("metrics:\n%s", out)
+			}
+			if again := openStore(t, m.store.path).Since(time.Time{}); len(again) != 1 {
+				t.Errorf("after a restart: %+v", again)
+			}
+		})
 	}
 }
