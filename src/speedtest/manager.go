@@ -19,6 +19,9 @@ type Live struct {
 	Rate     float64 `json:"rate"`
 	Elapsed  float64 `json:"elapsed"` // seconds in this phase
 	Partial  Result  `json:"partial"`
+	Stopped  bool    `json:"stopped,omitempty"` // the last test was stopped by the user
+	Index    int     `json:"index,omitempty"`   // test of the series, from 1
+	Total    int     `json:"total,omitempty"`   // tests in the series
 }
 
 // Scrape is the last /metrics request.

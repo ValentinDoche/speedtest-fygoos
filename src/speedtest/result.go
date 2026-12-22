@@ -24,6 +24,19 @@ const (
 	PhaseDone     = "done"
 )
 
+// Codes of a failed test, in Result.Code. The UI turns them into a sentence.
+const (
+	CodeNoNetwork    = "no_network"
+	CodeHostNotFound = "host_not_found"
+	CodeRefused      = "refused"
+	CodeServerBusy   = "server_busy"
+	CodeTimeout      = "timeout"
+	CodeHTTPRefused  = "http_refused"
+	CodeNoData       = "no_data"
+	CodeBadServer    = "bad_server"
+	CodeInternal     = "internal"
+)
+
 var (
 	ErrBusy            = errors.New("a test is already running")
 	ErrUnknownProvider = errors.New("unknown provider")
@@ -46,6 +59,8 @@ type Result struct {
 	Jitter   float64   `json:"jitter"`
 	Trigger  string    `json:"trigger"`
 	Error    string    `json:"error,omitempty"`
+	Code     string    `json:"code,omitempty"`  // why it failed, one of the Code constants
+	Phase    string    `json:"phase,omitempty"` // where it failed: ping, download or upload
 }
 
 // OK tells whether the test completed.

@@ -15,6 +15,16 @@ var IperfPresets = []string{
 	"iperf.he.net",               // Hurricane Electric, Fremont
 }
 
+// Warnings shown in the UI, in View.Warnings.
+const (
+	WarnConfigReset  = "config_reset"  // unreadable settings, kept as BadConfigName
+	WarnDataFallback = "data_fallback" // no shared folder, data in the app folder
+)
+
+// EnvDataFallback is set to 1 by package/cmd/main when the data folder is not
+// the shared folder.
+const EnvDataFallback = "SPEEDTEST_DATA_FALLBACK"
+
 // View is everything the UI shows, from GET api/state.
 type View struct {
 	Live         Live              `json:"live"`
@@ -29,6 +39,7 @@ type View struct {
 	Intervals    []int             `json:"intervals"`
 	KeepOptions  []int             `json:"keepOptions"`
 	IperfPresets []string          `json:"iperfPresets"`
+	Warnings     []string          `json:"warnings,omitempty"`
 }
 
 // View returns the current state. The metrics token is only sent to clients

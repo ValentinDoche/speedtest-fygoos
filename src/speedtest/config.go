@@ -17,6 +17,9 @@ var Intervals = []int{30, 60, 180, 360, 720, 1440}
 // KeepOptions: how long results are kept, in days (0 = forever).
 var KeepOptions = []int{30, 90, 365, 0}
 
+// BadConfigName is the copy kept, in the data folder, of an unreadable config.json.
+const BadConfigName = "config.json.bad"
+
 // Schedule of the automatic runs. Quiet hours skip runs from QuietFrom to
 // QuietTo (hours 0-23, local time, may wrap past midnight).
 type Schedule struct {
@@ -26,6 +29,8 @@ type Schedule struct {
 	QuietOn   bool   `json:"quietOn"`
 	QuietFrom int    `json:"quietFrom"`
 	QuietTo   int    `json:"quietTo"`
+	// IperfServer of the automatic runs; empty = Config.IperfServer.
+	IperfServer string `json:"iperfServer,omitempty"`
 }
 
 // Metrics settings of the /metrics endpoint. An empty Token means no auth.
