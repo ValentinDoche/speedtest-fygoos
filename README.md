@@ -89,7 +89,7 @@ Output: `dist/speedtest.fpk`. `tests/integration.sh` installs and runs the packa
 ## How it works
 
 - **Cloudflare**: `speed.cloudflare.com` (`/meta`, `/__down`, `/__up`), 6 connections for 10 s each way. Ping and jitter are the TCP round-trip time and its variation that Cloudflare measures on the connection.
-- **iperf3**: a Go client speaking the iperf3 protocol (TCP, 4 streams, 10 s each way, download in reverse mode). Upload speed comes from the server's byte count. Ping is the TCP connection time. Servers given as `host`, `host:port` or `host:first-last` (a busy port is skipped).
+- **iperf3**: a Go client speaking the iperf3 protocol (TCP, 4 streams, 10 s each way, download in reverse mode). Upload speed comes from the server's byte count. Ping is the TCP connection time. Servers given as `host`, `host:port` or `host:first-last` (a port that is busy or refuses the connection is skipped).
 - The first 2 s of each direction are left out (TCP slow start).
 - The server uses [gateway-fygoos](https://github.com/ValentinDoche/gateway-fygoos) for the FygoOS window and the port.
 
