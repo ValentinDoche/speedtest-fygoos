@@ -133,7 +133,7 @@ func scheduled(cfg Config) []test {
 	}
 	var tests []test
 	for _, p := range providers {
-		tests = append(tests, test{provider: p, server: cfg.IperfServer})
+		tests = append(tests, test{provider: p, server: cfg.Schedule.IperfServer})
 	}
 	return tests
 }

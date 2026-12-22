@@ -114,6 +114,11 @@ func TestADamagedConfigKeepsItsValidFields(t *testing.T) {
 		"one bad type":  {swap(fullConfig, `365`, `"365"`), with(func(c *Config) { c.KeepDays = 0 })},
 		"an extra array": {swap(fullConfig, `"provider": "iperf3"`, `"x": [1, {"y": [2]}], "provider": 3`),
 			with(func(c *Config) { c.Provider = Cloudflare })},
+		"a bad scheduled server": {swap(fullConfig, `"quietTo": 6`, `"quietTo": 6, "iperfServer": "a b"`),
+			with(func(c *Config) { c.Schedule.On = false })},
+		"a scheduled server and a bad provider": {
+			swap(swap(fullConfig, `"quietTo": 6`, `"quietTo": 6, "iperfServer": "iperf.he.net"`), `"iperf3"`, `"ookla"`),
+			with(func(c *Config) { c.Provider, c.Schedule.IperfServer = Cloudflare, "iperf.he.net" })},
 		"cut before the end": {cut(`"keepDays": 36`), with(func(c *Config) { c.KeepDays = 0 })},
 		"cut in the quiet hours": {cut(`"quietFrom": 2`), with(func(c *Config) {
 			c.Schedule.On, c.Schedule.QuietFrom, c.Schedule.QuietTo = false, 1, 7

@@ -32,7 +32,8 @@ type Schedule struct {
 	QuietOn   bool   `json:"quietOn"`
 	QuietFrom int    `json:"quietFrom"`
 	QuietTo   int    `json:"quietTo"`
-	// IperfServer of the automatic runs; empty = Config.IperfServer.
+	// IperfServer of the automatic runs. Empty (settings of 1.0.0, or a page
+	// of 1.0.0 still open): copied from Config.IperfServer.
 	IperfServer string `json:"iperfServer,omitempty"`
 }
 
@@ -83,7 +84,19 @@ func (c Config) Validate() error {
 	if _, _, err := ParseServer(c.IperfServer); err != nil {
 		return fmt.Errorf("%w: iperf3 server", ErrBadConfig)
 	}
+	if c.Schedule.IperfServer != "" {
+		if _, _, err := ParseServer(c.Schedule.IperfServer); err != nil {
+			return fmt.Errorf("%w: iperf3 server of the automatic runs", ErrBadConfig)
+		}
+	}
 	return nil
+}
+
+// fill sets the scheduled iperf3 server when it has none of its own.
+func (c *Config) fill() {
+	if c.Schedule.IperfServer == "" {
+		c.Schedule.IperfServer = c.IperfServer
+	}
 }
 
 // ErrConfigReset: config.json was unreadable. A copy is in BadConfigName, and
@@ -175,6 +188,9 @@ func recoverConfig(b []byte) Config {
 		set("schedule.quietTo", number(func(c *Config) *int { return &c.Schedule.QuietTo })),
 	} {
 		whole = whole && ok
+	}
+	if _, there := found["schedule.iperfServer"]; there {
+		whole = set("schedule.iperfServer", text(func(c *Config) *string { return &c.Schedule.IperfServer })) && whole
 	}
 	c.Schedule.On = c.Schedule.On && whole
 

@@ -86,6 +86,7 @@ func New(opts Options) (*Manager, error) {
 // loadConfig reads the settings; the caller holds mu, or is New.
 func (m *Manager) loadConfig() error {
 	cfg, err := LoadConfig(m.cfgPath)
+	cfg.fill() // in memory: the file changes with the next saved setting
 	m.cfg = cfg
 	reset := errors.Is(err, ErrConfigReset)
 	m.cfgUnread = err != nil && !reset
@@ -113,6 +114,7 @@ func (m *Manager) Update(fn func(*Config)) error {
 	}
 	c := m.cfg
 	fn(&c)
+	c.fill()
 	if err := c.Validate(); err != nil {
 		m.mu.Unlock()
 		return err

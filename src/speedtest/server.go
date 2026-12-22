@@ -200,7 +200,8 @@ type runRequest struct {
 	Server   string `json:"server"`
 }
 
-// run starts a test and remembers the choice for the next time.
+// run starts a test and remembers the choice for the next time. The automatic
+// runs keep their own server.
 func (a api) run(_ *http.Request, body json.RawMessage) error {
 	var req runRequest
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -246,6 +247,7 @@ func (a api) settingsChange(_ *http.Request, body json.RawMessage) error {
 		}
 		if req.Schedule != nil {
 			c.Schedule = *req.Schedule
+			c.Schedule.IperfServer = strings.TrimSpace(c.Schedule.IperfServer)
 		}
 		if req.KeepDays != nil {
 			c.KeepDays = *req.KeepDays
