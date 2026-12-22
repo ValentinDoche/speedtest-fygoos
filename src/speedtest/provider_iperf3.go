@@ -238,6 +238,7 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 		got     counter
 		bps     float64
 		elapsed float64
+		seen    [256]bool
 	)
 	defer func() {
 		for _, c := range data {
@@ -262,6 +263,10 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 			first = false
 			ctrl.SetDeadline(time.Now().Add(p.Duration + 60*time.Second)) //nolint:errcheck // fail rather than hang
 		}
+		if seen[state] { // a test goes through each state once
+			return 0, badServer(fmt.Errorf("repeated iperf3 state %d", state))
+		}
+		seen[state] = true
 		switch state {
 		case iperfParamExchange:
 			params := map[string]any{
@@ -327,8 +332,8 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 					sum += s.Bytes
 					end = max(end, s.EndTime-s.StartTime)
 				}
-				if end <= 0 {
-					end = elapsed
+				if end < elapsed/2 || end > elapsed*2 {
+					end = elapsed // missing or absurd
 				}
 				if sum > 0 && end > 0 {
 					bps = float64(sum) * 8 / end

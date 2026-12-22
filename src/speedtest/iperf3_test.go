@@ -20,6 +20,7 @@ type fakeIperf struct {
 	repeat  byte                       // sends this state twice
 	quitAt  byte                       // closes the connection instead of sending this state
 	endTime func(real float64) float64 // end_time sent in the results
+	sent    func(bytes int64)          // told the byte count sent in the results
 
 	addr     string
 	port     int
@@ -160,7 +161,11 @@ func (f *fakeIperf) serve(c net.Conn, streams chan net.Conn) {
 	if !send(iperfExchangeResults) || readJSONMsg(c, &theirs) != nil {
 		return
 	}
-	ours := iperfResults{Streams: []iperfStream{{ID: 1, Bytes: f.received.Load(), EndTime: end}}}
+	bytes := f.received.Load()
+	if f.sent != nil {
+		f.sent(bytes)
+	}
+	ours := iperfResults{Streams: []iperfStream{{ID: 1, Bytes: bytes, EndTime: end}}}
 	if writeJSONMsg(c, ours) != nil || !send(iperfDisplayResults) {
 		return
 	}
@@ -301,5 +306,51 @@ func TestIperf3DoesNotTryTheNextPortOnATimeoutOrAnUnknownName(t *testing.T) {
 		if _, err := p.Run(context.Background(), "iperf.test:5201-5202", noReport); !errors.Is(err, cause) || tried != 1 {
 			t.Errorf("%v: error = %v after %d ports", cause, err, tried)
 		}
+	}
+}
+
+func TestIperf3IgnoresAnAbsurdDurationFromTheServer(t *testing.T) {
+	for name, end := range map[string]float64{"tiny": 1e-300, "zero": 0, "negative": -5, "huge": 1e300} {
+		t.Run(name, func(t *testing.T) {
+			f := startFakeIperf(t, &fakeIperf{endTime: func(float64) float64 { return end }})
+			p := shortIperf(t, nil)
+			r, err := p.Run(context.Background(), f.addr, noReport)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The upload lasts p.Duration, more on a loaded machine.
+			most := float64(f.received.Load()) * 8 / p.Duration.Seconds()
+			if !(r.Up > most/10 && r.Up <= most*1.01) {
+				t.Errorf("up = %v, want about %v", r.Up, most)
+			}
+		})
+	}
+}
+
+func TestIperf3UsesAPlausibleDurationFromTheServer(t *testing.T) {
+	var bits, end float64
+	f := &fakeIperf{}
+	f.endTime = func(real float64) float64 {
+		end = real * 1.2
+		return end
+	}
+	f.sent = func(bytes int64) { bits = float64(bytes) * 8 }
+	startFakeIperf(t, f)
+	r, err := shortIperf(t, nil).Run(context.Background(), f.addr, noReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := bits / end; r.Up < want*0.999 || r.Up > want*1.001 {
+		t.Fatalf("up = %v, want %v", r.Up, want)
+	}
+}
+
+func TestIperf3RefusesARepeatedState(t *testing.T) {
+	for state, phase := range map[byte]string{
+		iperfParamExchange: PhasePing, iperfCreateStreams: PhasePing, iperfTestRunning: PhaseDownload, iperfExchangeResults: PhaseDownload,
+	} {
+		f := startFakeIperf(t, &fakeIperf{repeat: state})
+		_, err := shortIperf(t, nil).Run(context.Background(), f.addr, noReport)
+		wantFailure(t, err, CodeBadServer, phase)
 	}
 }
