@@ -140,3 +140,33 @@ func TestTheExportHasOneLinePerTestSafeForASpreadsheet(t *testing.T) {
 		t.Fatalf("rows = %q\nwant   %q", rows, want)
 	}
 }
+
+func TestEveryResponseHasTheSecurityHeaders(t *testing.T) {
+	h := port(newManager(t))
+	for _, c := range []struct {
+		method, path string
+		code         int
+	}{
+		{"GET", testPrefix, 301},
+		{"GET", testPrefix + "/", 200},
+		{"GET", testPrefix + "/app.js", 200},
+		{"GET", testPrefix + "/none", 404},
+		{"GET", testPrefix + "/api/state", 200},
+		{"GET", testPrefix + "/api/export.csv", 200},
+		{"POST", testPrefix + "/api/run", 403},
+		{"DELETE", testPrefix + "/api/run", 405},
+		{"GET", "/metrics", 404},
+	} {
+		w := call(h, c.method, c.path, "{}")
+		if w.Code != c.code {
+			t.Errorf("%s %s: code %d, want %d", c.method, c.path, w.Code, c.code)
+		}
+		csp := w.Header().Get("Content-Security-Policy")
+		if !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "frame-ancestors 'self'") {
+			t.Errorf("%s %s: CSP %q", c.method, c.path, csp)
+		}
+		if w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s %s: headers %v", c.method, c.path, w.Header())
+		}
+	}
+}

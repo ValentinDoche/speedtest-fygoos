@@ -21,7 +21,7 @@ const (
 	maxBody         = 16 << 10
 	requestedWith   = "speedtest" // X-Requested-With on changes: forces a CORS preflight cross-site
 	contentSecurity = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-		"connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+		"connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'"
 )
 
 // Handler serves the UI, the API and /metrics, under prefix or not (the
@@ -55,6 +55,9 @@ func Handler(m *Manager, prefix, settingsPath string, fromSocket func(*http.Requ
 	mux.HandleFunc("POST /api/settings", a.change(a.settingsChange))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentSecurity)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		if r.URL.Path == prefix {
 			http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
 			return
@@ -64,8 +67,6 @@ func Handler(m *Manager, prefix, settingsPath string, fromSocket func(*http.Requ
 		if r2.URL.Path == "" {
 			r2.URL.Path = "/"
 		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
 		mux.ServeHTTP(w, r2)
 	})
 }
@@ -74,9 +75,6 @@ func uiHandler(files http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Revalidate every time: a new package must not run with an old app.js.
 		w.Header().Set("Cache-Control", "no-cache")
-		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
-			w.Header().Set("Content-Security-Policy", contentSecurity)
-		}
 		files.ServeHTTP(w, r)
 	})
 }
