@@ -27,6 +27,7 @@
   ];
   var NAMES = { cloudflare: "Cloudflare", iperf3: "iperf3", both: "Both" };
   var EVERY = { 30: "30 min", 60: "1 h", 180: "3 h", 360: "6 h", 720: "12 h", 1440: "24 h" };
+  var LOST = "Connection to Speedtest lost. Retrying…";
   var ARC = "M60.4 239.6A127 127 0 1 1 239.6 239.6";
 
   var app = document.getElementById("app");
@@ -35,7 +36,7 @@
   var changes = 0, queue = Promise.resolve(); // POSTs, one at a time
   var ui = {
     provider: null, server: null, error: "", busy: false, said: null, schedServer: null, scale: 1000,
-    histProvider: "all", histDays: 30, history: null, historyKey: "", lastResultID: 0,
+    histProvider: "all", histDays: 30, history: null, historyKey: "", historyError: false, misses: 0, lastResultID: 0,
     preview: "", copied: ""
   };
 
@@ -120,7 +121,7 @@
       headers: { "Content-Type": "application/json", "X-Requested-With": "speedtest" },
       body: JSON.stringify(body)
     };
-    return fetch("api/" + path, opts).then(function (r) {
+    return fetch("api/" + path, opts).catch(function () { throw new Error("Speedtest did not answer. Try again."); }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
         if (!r.ok) throw new Error(data.error || "Request failed.");
         return data;
@@ -139,10 +140,13 @@
   function refresh() {
     var n = changes;
     return api("state").then(function (s) {
+      var json = JSON.stringify(s), lost = ui.misses > 2;
+      ui.misses = 0;
       if (n !== changes) return; // older than the last change
-      var json = JSON.stringify(s);
-      if (json !== lastJSON) { lastJSON = json; setState(s); render(); }
-    }).catch(function () { /* keep the last state */ }).then(schedule);
+      if (json !== lastJSON || lost) { lastJSON = json; setState(s); render(); }
+    }).catch(function () { // keep the last state
+      if (++ui.misses === 3) render();
+    }).then(schedule);
   }
   function schedule() {
     clearTimeout(timer);
@@ -172,8 +176,14 @@
     var key = ui.histDays + ":" + ui.lastResultID;
     if (key === ui.historyKey) return;
     ui.historyKey = key;
-    api("history?days=" + ui.histDays).then(function (list) { ui.history = list; render(); })
-      .catch(function () { ui.history = []; render(); });
+    // Not retried by itself on an error: Try again does.
+    api("history?days=" + ui.histDays).then(function (list) { if (key === ui.historyKey) done(list, false); })
+      .catch(function () { if (key === ui.historyKey) done(null, true); });
+    function done(list, failed) {
+      var a = document.activeElement, retry = a && a.getAttribute("data-action") === "retry";
+      ui.history = list; ui.historyError = failed; render();
+      if (retry && !failed) document.querySelector(".tablecard").focus(); // the button is gone
+    }
   }
   function loadPreview() {
     if (!state || !state.canEdit) return;
@@ -189,7 +199,10 @@
   // ---------- Shell ----------
   // render draws the page. reset: also put back the saved value of a list in use.
   function render(reset) {
-    if (!state) return;
+    if (!state) {
+      if (ui.misses > 2) app.innerHTML = '<div class="empty lost" role="alert">' + LOST + "</div>";
+      return;
+    }
     var p = page();
     if (p === "history") loadHistory();
     var body = { test: testPage, history: historyPage, schedule: schedulePage, metrics: metricsPage }[p]();
@@ -262,6 +275,7 @@
   // content is the body of a page, under the messages that apply to all pages.
   function content(body) {
     var list = [];
+    if (ui.misses > 2) return '<div class="content"><div class="notices"><div class="notice bad" role="alert">' + LOST + "</div></div>" + body + "</div>";
     if (ui.error) list.push(["bad", ui.error]);
     if (!state.canEdit) list.push(["info", "View only. To run tests or change settings, open Speedtest from the FygoOS desktop as an admin."]);
     return '<div class="content">' + (list.length ? '<div class="notices' + (list.length > 1 ? " many" : "") + '">' + list.map(function (n) {
@@ -373,7 +387,7 @@
       kpi("Avg down", ok.length ? mbps(avg(function (r) { return r.down; })) : "—", "Mbps") +
       kpi("Avg up", ok.length ? mbps(avg(function (r) { return r.up; })) : "—", "Mbps") +
       kpi("Avg ping", ok.length ? ms(avg(function (r) { return r.ping; })) : "—", "ms") +
-      kpi("Tests", list.length, "") + "</div>";
+      kpi("Tests", ui.history ? list.length : "—", "") + "</div>";
     var chart = '<section class="card chartcard"><div class="legend"><span><i></i>Download</span><span><i class="up"></i>Upload</span>' +
       '<div class="grow"></div><span>Mbps</span></div><svg class="chart" id="chart" role="img" aria-label="Download and upload over the last ' +
       ui.histDays + ' days"></svg></section>';
@@ -386,11 +400,17 @@
           : '<td class="r num"><b>' + mbps(r.down) + '</b></td><td class="r num"><b>' + mbps(r.up) + '</b></td><td class="r num">' + ms(r.ping) + " ms</td>") +
         '<td class="muted">' + (r.trigger === "auto" ? "Auto" : "Manual") + "</td></tr>";
     }).join("");
-    var table = '<section class="card tablecard">' + (ui.history === null ? "" : list.length
+    var never = !Object.keys(state.last).length;
+    var none = never ? "No tests yet." + (state.canEdit ? " Run your first test." : "")
+      : "No " + (ui.histProvider === "all" ? "" : NAMES[ui.histProvider] + " ") + "tests in the last " + ui.histDays + " days.";
+    var table = '<section class="card tablecard" tabindex="0" aria-label="Tests">' + (ui.historyError
+      ? '<div class="empty" role="alert">Could not load the history.<button type="button" class="btn" data-action="retry"' +
+        (ui.historyKey ? "" : ' aria-disabled="true"') + ">Try again</button></div>"
+      : ui.history === null ? "" : list.length
       ? '<table><thead><tr><th scope="col" style="width:20%">Date</th><th scope="col" style="width:12%">Provider</th><th scope="col" style="width:22%">Server</th>' +
         '<th scope="col" class="r" style="width:13%">Down</th><th scope="col" class="r" style="width:13%">Up</th><th scope="col" class="r" style="width:10%">Ping</th>' +
         '<th scope="col" style="width:10%">Run</th></tr></thead><tbody>' + rows + "</tbody></table>"
-      : '<div class="empty">No tests yet</div>') + "</section>";
+      : '<div class="empty">' + none + "</div>") + "</section>";
     var right = seg("histprovider", [["all", "All"], ["cloudflare", "Cloudflare"], ["iperf3", "iperf3"]], ui.histProvider, "Provider") +
       seg("histdays", [[7, "7d"], [30, "30d"], [90, "90d"]], ui.histDays, "Range") +
       '<a class="btn" href="api/export.csv?days=' + ui.histDays + '" download>' + icon("file", 16, 2) + "CSV</a>";
@@ -544,7 +564,8 @@
         break;
       case "stop": change("stop", {}); break;
       case "histprovider": ui.histProvider = v; render(); break;
-      case "histdays": ui.histDays = +v; ui.history = null; render(); break;
+      case "histdays": ui.histDays = +v; ui.history = null; ui.historyError = false; render(); break;
+      case "retry": ui.historyKey = ""; render(); break;
       case "auto": sched({ on: !state.config.schedule.on }); break;
       case "every": sched({ every: +v }); break;
       case "schedprovider": sched({ provider: v }); break;

@@ -111,7 +111,9 @@ svg { flex-shrink: 0; }
 .chart { width: 100%; height: 140px; display: block; }
 .chart text { font-size: 11px; fill: var(--muted); }
 .tablecard { flex-grow: 1; min-height: 0; overflow: auto; }
-.empty { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.empty { height: 100%; display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--muted); }
+.empty.lost { width: 100%; }
+.tablecard:focus-visible { outline-offset: -2px; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 th, td { padding: 0 16px; height: 38px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
 thead th { height: 36px; position: sticky; top: 0; z-index: 1; background: var(--card); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
