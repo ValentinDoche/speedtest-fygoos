@@ -170,3 +170,13 @@ func TestEveryResponseHasTheSecurityHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestTheStateWarnsWhenTheSharedFolderIsMissing(t *testing.T) {
+	for env, want := range map[string]string{"1": `"warnings":["data_fallback"]`, "": "", "0": ""} {
+		t.Setenv(EnvDataFallback, env)
+		body := call(port(newManager(t)), "GET", testPrefix+"/api/state", "").Body.String()
+		if want == "" && strings.Contains(body, "warnings") || !strings.Contains(body, want) {
+			t.Errorf("%s=%q: %s", EnvDataFallback, env, body)
+		}
+	}
+}

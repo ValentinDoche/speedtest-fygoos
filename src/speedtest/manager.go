@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -77,6 +78,9 @@ func New(opts Options) (*Manager, error) {
 		cfgPath: filepath.Join(opts.DataDir, "config.json"),
 		wake:    make(chan struct{}, 1),
 		runs:    map[[2]string]int{},
+	}
+	if os.Getenv(EnvDataFallback) == "1" {
+		m.warnings = append(m.warnings, WarnDataFallback)
 	}
 	store, err := OpenStore(filepath.Join(opts.DataDir, "results.jsonl"))
 	m.store = store
