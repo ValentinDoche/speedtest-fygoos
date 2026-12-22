@@ -543,20 +543,22 @@
       '<div class="row"><span class="k">Quiet hours</span>' + sw("quiet", s.quietOn, "Quiet hours", edit) + hourSelect("quietfrom", s.quietFrom) +
         '<span class="muted">–</span>' + hourSelect("quietto", s.quietTo) + "</div>" +
       '<div class="row"><span class="k">Data</span><span class="num">' + perDay(s) + "</span></div>" +
-      '<div class="row"><span class="k">Keep</span>' + keep + "</div></section>";
+      '<div class="row keep"><span class="k">Keep</span>' + keep + "</div></section>";
     var next = state.nextRun ? new Date(state.nextRun) : null;
+    var live = state.live, now = live.running
+      ? (series(live) || NAMES[live.provider]) + " · " + live.phase.charAt(0).toUpperCase() + live.phase.slice(1) + " · " + Math.floor(live.elapsed) + " s" : "";
     var nextCard = '<section class="card next"><div class="lbl">Next run</div><div style="display:flex;align-items:baseline;gap:10px;margin-top:4px">' +
       '<span class="v num">' + (s.on && next ? hhmm(next) : "Off") + '</span><span class="muted num" style="font-weight:500">' +
       (s.on && next ? (next.toDateString() === new Date().toDateString() ? "" : day(next) + " · ") + inMin(state.nextRun) + " · " + NAMES[s.provider] : "") +
-      '</span></div><div class="grow"></div><div><button type="button" class="btn" data-action="runnow"' + dis(can(!ui.busy && !state.live.running)) + ">Run now</button></div></section>";
+      '</span></div><div class="grow"></div><div class="line"><button type="button" class="btn" data-action="runnow"' + dis(can(!ui.busy && !live.running)) + '>Run now</button><span class="small muted num cut" title="' + esc(now) + '">' + esc(now) + "</span></div></section>";
     var runs = state.recent.map(function (r) {
       var fail = !!r.error;
       return '<li><span class="when num">' + esc(when(r.time)) + '</span><span class="grow num" style="font-weight:500' + (fail ? ";color:var(--muted)" : "") + '"' +
         (fail ? ' title="' + esc(NAMES[r.provider] + ". " + failure(r).text) + '"' : "") + ">" + (fail ? esc(failure(r).short) : mbps(r.down) + " / " + mbps(r.up) + " Mbps") +
-        '</span><span class="chip sm ' + (fail ? "bad" : "ok") + '">' + icon(fail ? "cross" : "tick", 11, 2.8) + (fail ? "Failed" : "OK") + "</span></li>";
+        '</span><span class="muted">' + (r.trigger === "auto" ? "Auto" : "Manual") + '</span><span class="chip sm ' + (fail ? "bad" : "ok") + '">' + icon(fail ? "cross" : "tick", 11, 2.8) + (fail ? "Failed" : "OK") + "</span></li>";
     }).join("");
     var runsCard = '<section class="card runs"><div class="lbl">Last runs</div>' +
-      (runs ? "<ul>" + runs + "</ul>" : '<div class="empty small">No automatic runs yet</div>') + "</section>";
+      (runs ? "<ul>" + runs + "</ul>" : '<div class="empty small">No tests yet</div>') + "</section>";
     return top("Schedule", '<span style="font-weight:500">Auto runs</span>' + sw("auto", s.on, "Auto runs", edit)) +
       content('<div class="two">' + form + '<div class="col">' + nextCard + runsCard + "</div></div>");
   }
