@@ -1,22 +1,35 @@
 # speedtest-fygoos
 
-Speedtest for FygoOS (fnOS): internet speed tests from the NAS with Cloudflare and iperf3, history, automatic runs, Prometheus `/metrics`. Native, no Docker. Repo https://github.com/ValentinDoche/speedtest-fygoos, branch `main`. Follows the common package base (`../CLAUDE.md`); only this project's values and differences are listed here.
+Speedtest for FygoOS (fnOS): internet speed tests from the NAS with Cloudflare and iperf3, history, automatic runs, Prometheus `/metrics`. Native, no Docker. Repo https://github.com/ValentinDoche/speedtest-fygoos, branch `main`. Same package base as the other `*-fygoos` repos; the rules that matter here are all in this file.
 
 ## Conventions
 
-- English everywhere, one commit per feature, no attribution line. LF line endings.
+- English everywhere (code, commits, README, package texts), one commit per feature, no Co-Authored-By or other attribution line. LF line endings (scripts in CRLF break on the NAS). On Windows, Python writes with `newline='\n'`, `encoding='utf-8'`.
+- Push only when asked.
+- Go version: the `go` line of `src/go.mod` is a supported release and CI builds with its latest patch. `test.yml` (pull requests, `main`) and the release run `go vet`, the tests and `govulncheck`: a known vulnerability in code we call blocks the release.
 - Go: `main.go` only parses flags and wires things; package `speedtest` does the work, one file per job (`manager.go`, `scheduler.go`, `store.go`, `config.go`, `metrics.go`, `server.go`, `view.go`, `meter.go`) and one file per provider (`provider_<name>.go`, implementing `Provider` in `result.go`). Standard library only (plus gateway-fygoos). Test names are sentences.
-- Tests: `go test ./...` (run on Windows too). Live tests against the real services: `SPEEDTEST_LIVE=1 SPEEDTEST_IPERF=ping.online.net:5200-5209 go test -run Live -v ./speedtest`. `tests/integration.sh` in WSL before tagging.
-- CI runs `tests/integration.sh` on x86-64 and on a native ARM64 runner (`ubuntu-24.04-arm`, job `test-arm64` in `release.yml`); both must pass before a release.
-- Release through CI only, tag `v<manifest version>`, no previews. CI also installs and upgrades the package on a real FygoOS (`fygoos-test.yml` of openspeedtest-fygoos).
+- Tests: `go test ./...` (run on Windows too). Live tests against the real services: `SPEEDTEST_LIVE=1 SPEEDTEST_IPERF=ping.online.net:5200-5209 go test -run Live -v ./speedtest`. `tests/integration.sh` in WSL before tagging, as a non-root user: `wsl -d Debian --cd <repo in /mnt/c> -- runuser -u nobody -- bash tests/integration.sh`. In it, the uninstall must refuse to delete anything: its folder is not in a volume. Never loosen that guard for a test.
+- CI runs `tests/integration.sh` on x86-64 and on a native ARM64 runner (`ubuntu-24.04-arm`, job `test-arm64` in `release.yml`); both must pass before a release. `test.yml` runs it on x86-64.
+- Release through CI only, tag `v<manifest version>`, no previews. The published `.fpk` is the tested one (SHA-256) and has a build provenance attestation (`gh attestation verify`). CI also installs and upgrades the package on a real FygoOS (`fygoos-test.yml` of openspeedtest-fygoos).
 - Release notes: a `## <version>` section on top of `CHANGELOG.md`, published as is; a missing or malformed one stops the release. First line: the upstream version with a link to its release notes. Then `### Features`, `### Fixes`, `### Core` (upstream app update, gateway-fygoos) and `### CI/CD` (only when the build, test or release process changes, not the tests a version went through), in this order, only those with entries. One change per line, short and professional, ending with a link to the commit that makes it: `- Change. ([abc1234](https://github.com/<owner>/<repo>/commit/abc1234))`. List what changed since the last release, never a loose paragraph. `changelog` in the manifest (shown in the App Center): the same Features, Fixes and Core in one line.
-- gateway-fygoos is pinned in `src/go.mod`, like a `package.json`. `check-upstream.yml` (every 8 h) bumps it on `main` when gateway-fygoos has a new minor or patch tag: it ships with the next version of the app, no release for the gateway alone. Exception: a security version (a line `Security: ...` in the tag message) bumps the package revision, tags and releases by itself, tests included. A major version opens an issue. A failed release opens an issue.
+- gateway-fygoos is pinned in `src/go.mod`, like a `package.json`. `check-upstream.yml` (every 8 h) bumps it on `main` when gateway-fygoos has a new minor or patch tag: it ships with the next version of the app, no release for the gateway alone. Exception: a security version (a line `Security: ...` in the tag message) bumps the package revision, tags and releases by itself, tests included. A major version opens an issue. A failed release opens an issue, or comments the open one; its title says when only the screenshots failed.
+- Never change the gateway-fygoos sources from here; report what the gateway lacks.
 - UI design: Claude Design canvas https://claude.ai/artifact/1JJvcH5PRiaatm9oq34Kq4 (approved; 1100×596 window, nothing scrolls at page level, light and dark).
 
 ## Manifest
 
 - `appname=speedtest`, `display_name=Speedtest`, own versioning `x.y.z-r`, `maintainer=ValentinD`.
 - `run-as: package`. Default port 9798 (the usual speedtest exporter port).
+- `checkport=false`, no `service_port`, `ctl_stop=true`, `platform=all` (one package, arm64 + amd64 binaries).
+
+## Scripts and forms
+
+- `$TRIM_PKGVAR/settings`: `port_access=`, `port=`, `open_mode=window|tab`, written by `write_settings` (`cmd/common`) from `install_callback` and `config_callback`, re-read by the server every 5 s. `write_entry` rewrites `${TRIM_APPDEST}/ui/config`; `upgrade_callback` calls it again. A browser tab goes through the port, so it is view-only.
+- The scripts may run as root: `safe_write` refuses a symlinked target, writes a temp file in the same folder, then `mv -f`.
+- `start` removes a stale `app.sock` and succeeds only when the socket exists and the process is our binary.
+- Uninstall with "Delete it": in the shared folder, only `config.json`, `config.json.bad`, `results.jsonl` and their temporary files (name + digits), never the folder or the user's files. `TRIM_PKGVAR` is emptied. Paths are resolved and must be inside `/vol*/` or `/var/apps/<app>/`. A failure is a message on stderr, exit code 0. A new data file must be added to this list.
+- No empty form (`[]`): FygoOS 1.2.1010 refuses the package. A switch that is off has no `initValue`: FygoOS shows the string `"false"` as on, and refuses a JSON boolean. Short plain helpText, no HTML entities.
+- `.gitignore`: `dist/`, `.cache/`, `package/app/bin/` (built).
 
 ## Providers (decided with the user)
 
@@ -29,7 +42,7 @@ Speedtest for FygoOS (fnOS): internet speed tests from the NAS with Cloudflare a
 
 - Own server (library `gateway.Serve`), no internal port. Routes with or without the prefix; `/metrics` at the root for Prometheus.
 - Changes (run, stop, settings) only from the FygoOS window: socket (`gateway.FromSocket`), `X-Requested-With: speedtest`, not `X-Trim-Isadmin: false`. Through the port the UI is view-only; `/metrics` works when on.
-- Data in the `Speedtest` shared folder: `config.json` (0600, holds the metrics token), `results.jsonl` (append, pruned to 30/90/365 days or kept).
+- Data in the `Speedtest` shared folder: `config.json` (0600, holds the metrics token), `results.jsonl` (append, pruned to 30/90/365 days or kept). Folder missing: `data_dir` falls back to `TRIM_PKGVAR`, warns on stderr and `start` sets `SPEEDTEST_DATA_FALLBACK=1` for the server.
 - Automatic runs off by default (each run moves gigabytes on a fast line). Slots every N minutes from local midnight, quiet hours skip.
 
 ## Known limits

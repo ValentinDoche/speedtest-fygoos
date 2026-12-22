@@ -26,10 +26,11 @@
         "type": "radio",
         "field": "wizard_open_mode",
         "label": "Desktop icon opens",
+        "helpText": "A browser tab needs External access and is view-only: run tests and change settings in the FygoOS window.",
         "initValue": "window",
         "options": [
           { "label": "FygoOS window", "value": "window" },
-          { "label": "New browser tab", "value": "tab" }
+          { "label": "New browser tab (view-only)", "value": "tab" }
         ]
       }
     ]
