@@ -486,22 +486,24 @@
   function drawChart() {
     var svg = document.getElementById("chart");
     if (!svg) return;
-    var W = Math.max(300, Math.round(svg.getBoundingClientRect().width)), H = 140, L = 44, R = 6, T = 10, B = 110;
+    var W = Math.max(300, Math.round(svg.getBoundingClientRect().width)), H = 140, L = 48, R = 6, T = 10, B = 110;
+    // One curve per provider: a line between two providers would mean nothing.
     var now = Date.now(), from = now - ui.histDays * 86400000;
     var list = filtered(), ok = list.filter(function (r) { return !r.error; });
     var max = 0;
     ok.forEach(function (r) { max = Math.max(max, r.down / 1e6, r.up / 1e6); });
     // Four round steps above the highest value.
-    var steps = [2.5, 5, 10, 25, 50, 100, 125, 250, 500, 750, 1000, 1250, 2500, 5000, 10000, 25000], step = steps[steps.length - 1];
+    var steps = [2.5, 5, 10, 25, 50, 100, 125, 250, 300, 400, 500, 750, 1000, 1250, 2500, 5000, 10000, 25000], step = steps[steps.length - 1];
     for (var k = 0; k < steps.length; k++) if (steps[k] * 4 >= max * 1.05) { step = steps[k]; break; }
     var top = step * 4;
     function X(t) { return L + (W - R - L) * (new Date(t).getTime() - from) / (now - from); }
     function Y(v) { return B - (B - T) * Math.min(v / 1e6, top) / top; }
+    function at(r, v) { return X(r.time).toFixed(1) + " " + Y(v).toFixed(1); }
     var out = [];
     for (var i = 0; i <= 4; i++) {
       var y = T + (B - T) * i / 4, v = top * (4 - i) / 4;
       out.push('<path d="M' + L + " " + y + "H" + W + '" stroke="var(--line)" stroke-width="1"></path>');
-      out.push('<text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + (v >= 1000 ? (v / 1000) + " G" : v) + "</text>");
+      out.push('<text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + v + "</text>");
     }
     out.push('<path d="M' + L + " " + B + "H" + W + '" stroke="var(--muted)" stroke-width="1"></path>');
     for (i = 0; i <= 4; i++) {
@@ -509,16 +511,23 @@
       out.push('<path d="M' + x + " " + B + "v4" + '" stroke="var(--muted)" stroke-width="1"></path>');
       out.push('<text x="' + x + '" y="130" text-anchor="' + (i === 0 ? "start" : i === 4 ? "end" : "middle") + '">' + day(new Date(t)) + "</text>");
     }
-    function line(f) { return ok.map(function (r, i) { return (i ? "L" : "M") + X(r.time).toFixed(1) + " " + Y(f(r)).toFixed(1); }).join(""); }
-    if (ok.length > 1) {
-      var d = line(function (r) { return r.down; });
-      out.push('<path d="' + d + "L" + X(ok[ok.length - 1].time).toFixed(1) + " " + B + "L" + X(ok[0].time).toFixed(1) + " " + B + 'Z" fill="var(--area)"></path>');
-      out.push('<path d="' + d + '" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"></path>');
-      out.push('<path d="' + line(function (r) { return r.up; }) + '" fill="none" stroke="var(--up)" stroke-width="2" stroke-dasharray="6 4" stroke-linejoin="round"></path>');
-    }
-    ok.forEach(function (r) {
-      if (ok.length > 30) return;
-      out.push('<circle cx="' + X(r.time).toFixed(1) + '" cy="' + Y(r.down).toFixed(1) + '" r="2.5" fill="var(--accent)"></circle>');
+    var curves = ["cloudflare", "iperf3"].map(function (p) { return ok.filter(function (r) { return r.provider === p; }); })
+      .filter(function (c) { return c.length; });
+    curves.forEach(function (c) {
+      function line(k) { return "M" + c.map(function (r) { return at(r, r[k]); }).join("L"); }
+      if (c.length > 1) {
+        if (curves.length === 1) out.push('<path d="' + line("down") + "L" + at(c[c.length - 1], 0) + "L" + at(c[0], 0) + 'Z" fill="var(--area)"></path>');
+        out.push('<path d="' + line("down") + '" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"></path>');
+        out.push('<path d="' + line("up") + '" fill="none" stroke="var(--up)" stroke-width="2" stroke-dasharray="6 4" stroke-linejoin="round"></path>');
+      }
+      // A curve of one test is only its two points.
+      if (c.length > 1 && ok.length > 30) return;
+      c.forEach(function (r) {
+        [["down", "--accent"], ["up", "--up"]].forEach(function (k) {
+          out.push('<circle cx="' + X(r.time).toFixed(1) + '" cy="' + Y(r[k[0]]).toFixed(1) + '" r="2.5" fill="var(' + k[1] + ')"><title>' +
+            esc(when(r.time) + ", " + NAMES[r.provider] + ": " + mbps(r[k[0]]) + " Mbps") + "</title></circle>");
+        });
+      });
     });
     list.forEach(function (r) {
       if (r.error) out.push('<circle cx="' + X(r.time).toFixed(1) + '" cy="' + B + '" r="4" fill="var(--card)" stroke="var(--bad)" stroke-width="2"><title>' + esc(failure(r).text) + "</title></circle>");
