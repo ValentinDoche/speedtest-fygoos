@@ -20,6 +20,8 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -60,7 +62,10 @@ jobs:
           sudo install -m 0755 fnpack /usr/local/bin/fnpack
 
       - name: Build
-        run: FNPACK=/usr/local/bin/fnpack bash build.sh
+        id: build
+        run: |
+          FNPACK=/usr/local/bin/fnpack bash build.sh
+          echo "sha256=$(sha256sum "$TEST_FPK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Integration test
         run: bash tests/integration.sh "$TEST_FPK"
@@ -95,7 +100,9 @@ jobs:
     needs: [test, test-arm64, test-fygoos]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # the release
+      id-token: write # the attestation
+      attestations: write
     steps:
       - uses: actions/checkout@v4
 
@@ -110,13 +117,23 @@ jobs:
           name: release-notes
           path: .notes
 
+      # The other jobs of the run could have replaced the artifact.
+      - name: The package is the one built and tested
+        env:
+          SHA256: ${{ needs.test.outputs.sha256 }}
+        run: echo "$SHA256  $TEST_FPK" | sha256sum -c -
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${{ env.TEST_FPK }}
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           get() { sed -n "s/^$1=//p" package/manifest; }
-          (cd dist && sha256sum -- *.fpk > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" dist/*.fpk dist/SHA256SUMS \
+          (cd dist && sha256sum -- "${TEST_FPK##*/}" > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" "$TEST_FPK" dist/SHA256SUMS \
             --title "$(get display_name) ${GITHUB_REF_NAME#v}" --notes-file .notes/release-notes.md --verify-tag
 
   # The README images of this version, taken on FygoOS by the test.
