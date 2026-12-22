@@ -112,21 +112,28 @@ func (p *Iperf3Provider) Run(ctx context.Context, server string, report Report) 
 	return res, nil
 }
 
-// test runs one direction, trying each port until a server is free.
+// test runs one direction, trying the next port while a server is busy or
+// nothing listens there. When every port fails so, busy wins over refused.
 func (p *Iperf3Provider) test(ctx context.Context, host string, ports []int, reverse bool,
 	rtts *[]time.Duration, started func(), live func(float64)) (float64, error) {
-	err := ErrServerBusy
+	var last error
 	for _, port := range ports {
-		var bps float64
-		bps, err = p.session(ctx, net.JoinHostPort(host, strconv.Itoa(port)), reverse, rtts, started, live)
+		bps, err := p.session(ctx, net.JoinHostPort(host, strconv.Itoa(port)), reverse, rtts, started, live)
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
-		if !errors.Is(err, ErrServerBusy) {
+		switch {
+		case errors.Is(err, ErrServerBusy):
+			last = err
+		case isRefused(err):
+			if last == nil {
+				last = err
+			}
+		default:
 			return bps, err
 		}
 	}
-	return 0, err
+	return 0, last
 }
 
 type iperfStream struct {

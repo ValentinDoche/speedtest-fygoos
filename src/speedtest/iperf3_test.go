@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -257,5 +258,48 @@ func TestIperf3PingLeavesOutTheNameLookup(t *testing.T) {
 	}
 	if named != 2 {
 		t.Errorf("%d connections by name, want one per direction", named)
+	}
+}
+
+func refused(context.Context) (net.Conn, error) {
+	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", refusedErrnos[0])}
+}
+
+func TestIperf3TriesTheNextPortWhenTheConnectionIsRefused(t *testing.T) {
+	free := startFakeIperf(t, &fakeIperf{})
+	p := shortIperf(t, dials{"iperf.test:5201": refused, "iperf.test:5202": to(free)})
+	r, err := p.Run(context.Background(), "iperf.test:5201-5202", noReport)
+	if err != nil || r.Down <= 0 || r.Up <= 0 {
+		t.Fatalf("result = %+v, %v", r, err)
+	}
+}
+
+func TestIperf3SaysRefusedOnlyWhenNoPortIsBusy(t *testing.T) {
+	denied := startFakeIperf(t, &fakeIperf{denied: true})
+	p := shortIperf(t, dials{"iperf.test:5201": refused, "iperf.test:5202": refused})
+	if _, err := p.Run(context.Background(), "iperf.test:5201-5202", noReport); !isRefused(err) {
+		t.Errorf("all refused: %v", err)
+	}
+	for _, d := range []dials{
+		{"iperf.test:5201": to(denied), "iperf.test:5202": refused},
+		{"iperf.test:5201": refused, "iperf.test:5202": to(denied)},
+	} {
+		if _, err := shortIperf(t, d).Run(context.Background(), "iperf.test:5201-5202", noReport); !errors.Is(err, ErrServerBusy) {
+			t.Errorf("one busy: %v", err)
+		}
+	}
+}
+
+func TestIperf3DoesNotTryTheNextPortOnATimeoutOrAnUnknownName(t *testing.T) {
+	for _, cause := range []error{os.ErrDeadlineExceeded, &net.DNSError{Err: "no such host", Name: "iperf.test", IsNotFound: true}} {
+		tried := 0
+		fail := func(context.Context) (net.Conn, error) {
+			tried++
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: cause}
+		}
+		p := shortIperf(t, dials{"iperf.test:5201": fail, "iperf.test:5202": fail})
+		if _, err := p.Run(context.Background(), "iperf.test:5201-5202", noReport); !errors.Is(err, cause) || tried != 1 {
+			t.Errorf("%v: error = %v after %d ports", cause, err, tried)
+		}
 	}
 }
