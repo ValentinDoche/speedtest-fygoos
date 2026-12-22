@@ -200,3 +200,96 @@ func TestTheLastRunsAreAutomaticAndManualNewestFirst(t *testing.T) {
 		t.Fatalf("recent = %+v", v.Recent)
 	}
 }
+
+// guarded lists the requests only the FygoOS window may send.
+var guarded = []struct{ method, path, body string }{
+	{"POST", "/api/run", `{"provider":"cloudflare"}`},
+	{"POST", "/api/run-schedule", `{}`},
+	{"POST", "/api/stop", `{}`},
+	{"POST", "/api/settings", `{"keepDays":30,"metricsOn":true,"metricsAuth":"none"}`},
+	{"GET", "/api/metrics-preview", ""},
+}
+
+func TestNothingChangesThroughThePortOrForANonAdmin(t *testing.T) {
+	p := newScript()
+	m := scripted(t, p, p)
+	if err := m.Update(func(c *Config) { c.Metrics.Token = "s3cret" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(Cloudflare, "", Manual); err != nil { // so that a stop would show
+		t.Fatal(err)
+	}
+	await(t, p.started)
+	before := m.Config()
+
+	refused := func(name string, h http.Handler, headers ...string) {
+		t.Helper()
+		for _, prefix := range []string{testPrefix, ""} {
+			for _, g := range guarded {
+				if w := call(h, g.method, prefix+g.path, g.body, headers...); w.Code != 403 || strings.Contains(w.Body.String(), "s3cret") {
+					t.Errorf("%s, %s %s: %d %s", name, g.method, prefix+g.path, w.Code, w.Body)
+				}
+			}
+		}
+	}
+	refused("port", port(m))
+	refused("port, with the header of an admin", port(m), "X-Trim-Isadmin", "true")
+	for _, v := range []string{"false", "False", "0", "no"} {
+		refused("window, X-Trim-Isadmin: "+v, window(m), "X-Trim-Isadmin", v)
+	}
+	if m.Config() != before {
+		t.Errorf("settings changed: %+v", m.Config())
+	}
+	if !m.View(true, "").Live.Running {
+		t.Error("the test was stopped")
+	}
+}
+
+func TestChangesNeedTheHeaderOfThePage(t *testing.T) {
+	m := newManager(t)
+	for _, g := range guarded {
+		if g.method != "POST" {
+			continue
+		}
+		for _, v := range []string{"", "XMLHttpRequest"} {
+			if w := call(window(m), "POST", testPrefix+g.path, g.body, "X-Requested-With", v); w.Code != 403 {
+				t.Errorf("%s with X-Requested-With %q: %d", g.path, v, w.Code)
+			}
+		}
+	}
+	if len(m.History(0)) != 0 || m.Config().KeepDays != 90 {
+		t.Error("a refused request had an effect")
+	}
+}
+
+func TestTheWindowMayUseEveryRoute(t *testing.T) {
+	m := newManager(t)
+	for _, admin := range []string{"", "true"} {
+		for _, g := range guarded {
+			if w := call(window(m), g.method, testPrefix+g.path, g.body, "X-Trim-Isadmin", admin); w.Code != 200 {
+				t.Errorf("X-Trim-Isadmin %q, %s: %d %s", admin, g.path, w.Code, w.Body)
+			}
+			m.wait()
+		}
+	}
+}
+
+func TestTheMetricsTokenIsHiddenFromWhoCannotChangeIt(t *testing.T) {
+	m := newManager(t)
+	if err := m.Update(func(c *Config) { c.Metrics = Metrics{On: true, Token: "s3cret"} }); err != nil {
+		t.Fatal(err)
+	}
+	const path = testPrefix + "/api/state"
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"port":      call(port(m), "GET", path, ""),
+		"non-admin": call(window(m), "GET", path, "", "X-Trim-Isadmin", "false"),
+	} {
+		if body := w.Body.String(); w.Code != 200 || strings.Contains(body, "s3cret") ||
+			!strings.Contains(body, `"token":"hidden"`) || !strings.Contains(body, `"canEdit":false`) {
+			t.Errorf("%s: %d %s", name, w.Code, body)
+		}
+	}
+	if body := call(window(m), "GET", path, "").Body.String(); !strings.Contains(body, `"token":"s3cret"`) {
+		t.Errorf("window: %s", body)
+	}
+}
