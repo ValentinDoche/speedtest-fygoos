@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -291,5 +292,55 @@ func TestTheMetricsTokenIsHiddenFromWhoCannotChangeIt(t *testing.T) {
 	}
 	if body := call(window(m), "GET", path, "").Body.String(); !strings.Contains(body, `"token":"s3cret"`) {
 		t.Errorf("window: %s", body)
+	}
+}
+
+func TestTheReasonOfAFailureGoesFromTheProviderToThePage(t *testing.T) {
+	no := func(_ int, w http.ResponseWriter, _ *http.Request) bool { return refuse(w) }
+	for name, c := range map[string]struct {
+		provider, want string
+		iperf          *fakeIperf
+	}{
+		"busy iperf3 server": {Iperf3, `"error":"ping: the server is busy","code":"server_busy","phase":"ping"`, &fakeIperf{denied: true}},
+		"iperf3 hang-up":     {Iperf3, `"code":"bad_server","phase":"download"`, &fakeIperf{quitAt: iperfExchangeResults}},
+		"refused uploads":    {Cloudflare, `"error":"upload: HTTP 429","code":"http_refused","phase":"upload"`, &fakeIperf{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cf := newFakeCloudflare(t, &fakeCloudflare{up: no})
+				cf.Duration = 2 * time.Second // a refused connection waits 500 ms
+				f := startFakeIperf(t, c.iperf)
+				m := scripted(t, cf, shortIperf(t, nil))
+				if w := call(window(m), "POST", testPrefix+"/api/run", `{"provider":"`+c.provider+`","server":"`+f.addr+`"}`); w.Code != 200 {
+					t.Fatalf("run: %d %s", w.Code, w.Body)
+				}
+				m.wait()
+				if n := strings.Count(call(port(m), "GET", testPrefix+"/api/state", "").Body.String(), c.want); n != 3 {
+					t.Errorf("%s is %d times in the state, want 3 (live, last, recent)", c.want, n)
+				}
+			})
+		})
+	}
+}
+
+func TestStoppingARealProviderSavesNothing(t *testing.T) {
+	for _, provider := range []string{Cloudflare, Iperf3} {
+		t.Run(provider, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := startFakeIperf(t, &fakeIperf{})
+				m := scripted(t, newFakeCloudflare(t, &fakeCloudflare{}), shortIperf(t, nil))
+				if err := m.Start(provider, f.addr, Manual); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(200 * time.Millisecond) // in the download
+				m.Stop()
+				if l := m.View(true, "").Live; !l.Stopped || l.Partial.Phase != PhaseDownload || l.Partial.Error != "" || l.Partial.Ping == 0 {
+					t.Errorf("live = %+v", l)
+				}
+				if h := m.History(0); len(h) != 0 {
+					t.Errorf("history = %+v", h)
+				}
+			})
+		})
 	}
 }
