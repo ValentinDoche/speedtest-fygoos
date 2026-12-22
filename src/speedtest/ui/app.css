@@ -48,6 +48,7 @@ svg { flex-shrink: 0; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .lbl { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.lbl.file { text-transform: none; letter-spacing: 0; }
 .btn { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap; }
 .btn:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--muted); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #FFFFFF; font-weight: 600; }

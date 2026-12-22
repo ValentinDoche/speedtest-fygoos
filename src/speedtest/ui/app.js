@@ -37,7 +37,7 @@
   var ui = {
     provider: null, server: null, error: "", busy: false, said: null, schedServer: null, scale: 1000,
     histProvider: "all", histDays: 30, history: null, historyKey: "", historyError: false, misses: 0, lastResultID: 0,
-    preview: "", copied: ""
+    preview: "", copied: "", confirm: "", confirmTimer: null
   };
 
   // ---------- Helpers ----------
@@ -502,25 +502,25 @@
   // ---------- Metrics ----------
   function metricsPage() {
     var m = state.config.metrics, edit = state.canEdit, token = m.token !== "";
-    var url = "http://" + location.hostname + ":" + (state.port || "PORT") + "/metrics";
+    var texts = copyTexts(), url = texts.url;
     var scrape = state.scrape
       ? '<span class="okdot"></span><span class="num">Last scrape ' + agoS(state.scrape.time) + " · " + esc(state.scrape.from) + "</span>"
       : '<span class="okdot idle"></span><span>No scrape yet</span>';
     var endpoint = '<section class="card endpoint"><div class="line"><span class="lbl grow">Endpoint</span><span class="chip sm' +
       (state.external ? " ok" : "") + '">' + (state.external ? "Network" : "NAS only") + "</span></div>" +
       '<div class="line"><span class="field mono" title="' + esc(url) + '">' + esc(url) + "</span>" +
-      copyBtn("url", url, "Copy URL") + "</div>" +
-      '<div class="line"><span class="k">Auth</span>' + seg("auth", [["none", "None"], ["token", "Token"]], token ? "token" : "none", "Auth", "", edit) + "</div>" +
+      copyBtn("url", "Copy URL") + "</div>" +
+      '<div class="line"><span class="k">Auth</span>' + seg("auth", [["none", ui.confirm === "none" ? "Delete token?" : "None"], ["token", "Token"]], token ? "token" : "none", "Auth", "", edit) + "</div>" +
       (token ? '<div class="line"><span class="k">Token</span><span class="field mono" style="letter-spacing:.12em">••••••••••••••••</span>' +
-        copyBtn("token", m.token, "Copy token", !state.canEdit) +
-        '<button type="button" class="btn icon" data-action="newtoken" aria-label="New token" title="New token"' + dis(edit) + ">" + icon("renew", 16, 2) + "</button></div>" : "") +
+        copyBtn("token", "Copy token", !state.canEdit) +
+        (ui.confirm === "newtoken"
+          ? '<button type="button" class="btn" data-action="newtoken">Replace token?</button>'
+          : '<button type="button" class="btn icon" data-action="newtoken" aria-label="New token" title="New token"' + dis(edit) + ">" + icon("renew", 16, 2) + "</button>") +
+        "</div>" : "") +
       '<div class="line small muted">' + scrape + "</div></section>";
-    var yml = "- job_name: speedtest\n  scrape_interval: 5m\n" +
-      (token ? "  authorization:\n    credentials: " + (state.canEdit ? m.token : "TOKEN") + "\n" : "") +
-      "  static_configs:\n    - targets: ['" + location.hostname + ":" + (state.port || "PORT") + "']";
-    var ymlCard = '<section class="card codecard"><div class="line"><span class="lbl grow">prometheus.yml</span>' +
-      '<button type="button" class="btn sm" data-action="copy" data-key="yml" data-text="' + esc(yml) + '">' + (ui.copied === "yml" ? "Copied" : "Copy") + "</button></div>" +
-      '<pre class="mono">' + esc(yml) + "</pre></section>";
+    var ymlCard = '<section class="card codecard"><div class="line"><span class="lbl file grow">prometheus.yml</span>' +
+      '<button type="button" class="btn sm" data-action="copy" data-copy="yml">' + (ui.copied === "yml" ? "Copied" : "Copy") + "</button></div>" +
+      '<pre class="mono">' + esc(texts.shown) + "</pre></section>";
     var preview = esc(ui.preview || "").replace(/^(#.*)$/gm, '<span class="c">$1</span>');
     var previewCard = '<section class="card codecard"><div class="lbl">Preview</div><pre class="mono">' +
       (preview || '<span class="c"># Open from the FygoOS desktop to see the preview.</span>') + "</pre></section>";
@@ -528,8 +528,30 @@
       content('<div class="two' + (m.on ? "" : " off") + '" style="grid-template-columns:1fr 1.1fr">' +
       '<div class="mcol">' + endpoint + ymlCard + "</div>" + previewCard + "</div>");
   }
-  function copyBtn(key, text, label, disabled) {
-    return '<button type="button" class="btn icon" data-action="copy" data-key="' + key + '" data-text="' + esc(text) + '" aria-label="' + label +
+  // copyTexts: what each copy button copies, and the prometheus.yml block as
+  // shown, without the token.
+  function copyTexts() {
+    var m = state.config.metrics, host = location.hostname + ":" + (state.port || "PORT");
+    function yml(token) {
+      return "- job_name: speedtest\n  scrape_interval: 5m\n" +
+        (m.token ? "  authorization:\n    credentials: " + token + "\n" : "") +
+        "  static_configs:\n    - targets: ['" + host + "']";
+    }
+    return { url: "http://" + host + "/metrics", token: m.token, yml: yml(state.canEdit ? m.token : "TOKEN"),
+      shown: yml(state.canEdit ? "••••••••••••••••" : "TOKEN") };
+  }
+  // confirmed is true on the second press of the same button within 5 s. A
+  // double-click (detail > 1) counts once.
+  function confirmed(what, e) {
+    clearTimeout(ui.confirmTimer);
+    if (ui.confirm === what && e.detail < 2) { ui.confirm = ""; return true; }
+    ui.confirm = what;
+    ui.confirmTimer = setTimeout(function () { ui.confirm = ""; render(); }, 5000);
+    render();
+    return false;
+  }
+  function copyBtn(key, label, disabled) {
+    return '<button type="button" class="btn icon" data-action="copy" data-copy="' + key + '" aria-label="' + label +
       '" title="' + (ui.copied === key ? "Copied" : label) + '"' + dis(!disabled) + ">" + icon(ui.copied === key ? "tick" : "copy", 16, 2) + "</button>";
   }
   function copy(key, text) {
@@ -572,9 +594,12 @@
       case "quiet": sched({ quietOn: !state.config.schedule.quietOn }); break;
       case "runnow": change("run-schedule", {}); break;
       case "metrics": settings({ metricsOn: !state.config.metrics.on }).then(loadPreview); break;
-      case "auth": settings({ metricsAuth: v }); break;
-      case "newtoken": settings({ newToken: true }); break;
-      case "copy": copy(el.getAttribute("data-key"), el.getAttribute("data-text")); break;
+      case "auth":
+        if (v === "none" && state.config.metrics.token && !confirmed("none", e)) break;
+        settings({ metricsAuth: v });
+        break;
+      case "newtoken": if (confirmed("newtoken", e)) settings({ newToken: true }); break;
+      case "copy": copy(el.getAttribute("data-copy"), copyTexts()[el.getAttribute("data-copy")]); break;
     }
   });
   app.addEventListener("input", function (e) {
@@ -589,7 +614,7 @@
     else if (a === "keep") settings({ keepDays: +v });
     else if (a === "schedserver") settings({ iperfServer: v });
   });
-  window.addEventListener("hashchange", function () { ui.error = ""; ui.schedServer = null; if (page() === "metrics") loadPreview(); render(); });
+  window.addEventListener("hashchange", function () { ui.error = ""; ui.schedServer = null; ui.confirm = ""; if (page() === "metrics") loadPreview(); render(); });
   setInterval(function () { if (page() === "metrics") loadPreview(); }, 10000);
 
   watchTheme();
