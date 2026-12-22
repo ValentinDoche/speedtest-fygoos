@@ -7,7 +7,7 @@
 Test your NAS's internet speed (download, upload, ping) from the FygoOS desktop, on demand or on a schedule, with a history and a Prometheus endpoint.
 
 [![Release](https://img.shields.io/github/v/release/ValentinDoche/speedtest-fygoos?label=release)](../../releases/latest)
-[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_me-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/valentindoche/donate)
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_me-2EA44F?logo=kofi&logoColor=white)](https://ko-fi.com/valentindoche/donate)
 
 <img src="docs/screenshots/hero-1.0.0-2.png" width="860" alt="Speedtest running in a FygoOS window">
 
