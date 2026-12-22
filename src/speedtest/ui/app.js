@@ -28,6 +28,10 @@
   var NAMES = { cloudflare: "Cloudflare", iperf3: "iperf3", both: "Both" };
   var EVERY = { 30: "30 min", 60: "1 h", 180: "3 h", 360: "6 h", 720: "12 h", 1440: "24 h" };
   var LOST = "Connection to Speedtest lost. Retrying…";
+  var WARNINGS = {
+    config_reset: "Settings were unreadable and have been reset. A copy was kept as config.json.bad.",
+    data_fallback: "The Speedtest shared folder was not found. Results are stored in the app folder for now."
+  };
   var ARC = "M60.4 239.6A127 127 0 1 1 239.6 239.6";
 
   var app = document.getElementById("app");
@@ -326,6 +330,7 @@
     var list = [];
     if (ui.misses > 2) return '<div class="content"><div class="notices"><div class="notice bad" role="alert">' + LOST + "</div></div>" + body + "</div>";
     if (ui.error) list.push(["bad", ui.error]);
+    (state.warnings || []).forEach(function (w) { if (WARNINGS[w]) list.push(["warn", WARNINGS[w]]); });
     if (!state.canEdit) list.push(["info", "View only. To run tests or change settings, open Speedtest from the FygoOS desktop as an admin."]);
     return '<div class="content">' + (list.length ? '<div class="notices' + (list.length > 1 ? " many" : "") + '">' + list.map(function (n) {
       return '<div class="notice ' + n[0] + '" data-key="' + esc(n[1]) + '"' + (n[0] === "bad" ? ' role="alert"' : "") + ">" + esc(n[1]) + "</div>";
@@ -372,7 +377,7 @@
 
     var note = running ? series(live) : "";
     note = note ? '<div class="note muted">' + esc(note) + "</div>"
-      : !running && !stopped && shown && shown.error ? '<div class="note bad" title="' + esc(shown.error) + '">' + esc(failure(shown).text) + "</div>" : "";
+      : !running && !stopped && shown && shown.error ? '<div class="note bad" title="' + esc(failure(shown).text + " (" + shown.error + ")") + '">' + esc(failure(shown).text) + "</div>" : "";
 
     // Gauge: live rate during download/upload, else the download result.
     var value = 0, name = "Download";
