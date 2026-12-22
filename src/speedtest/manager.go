@@ -174,28 +174,46 @@ func (m *Manager) run(ctx context.Context, p Provider, provider, server, trigger
 	if res.Server == "" {
 		res.Server = server
 	}
-	canceled := errors.Is(err, context.Canceled)
+	if ctx.Err() != nil {
+		// Stopped: not a result, whatever the provider returned.
+		log.Printf("%s test stopped", provider)
+		m.mu.Lock()
+		m.live = Live{Phase: PhaseDone, Provider: provider, Stopped: true,
+			Partial: stoppedResult(res, m.live.Partial, m.live.Phase)}
+		m.cancel = nil
+		m.mu.Unlock()
+		return
+	}
+	out := "ok"
 	if err != nil {
+		out = "failed"
 		res.Error = err.Error()
 		log.Printf("%s test failed: %v", provider, err)
+	}
+	// Saved first: when the UI sees the end of the test, the result is there.
+	if err := m.store.Add(res); err != nil {
+		log.Printf("save result: %v", err)
 	}
 	m.mu.Lock()
 	m.live = Live{Phase: PhaseDone, Provider: provider, Partial: res}
 	m.cancel = nil
-	if !canceled {
-		out := "ok"
-		if err != nil {
-			out = "failed"
-		}
-		m.runs[[2]string{provider, out}]++
-	}
+	m.runs[[2]string{provider, out}]++
 	m.mu.Unlock()
-	if canceled {
-		return // stopped by the user: not a result
+}
+
+// stoppedResult is what a stopped test had measured, from the provider's
+// answer or else from its last report, and the phase it was in.
+func stoppedResult(res, reported Result, phase string) Result {
+	for _, v := range []struct {
+		to   *float64
+		from float64
+	}{{&res.Ping, reported.Ping}, {&res.Jitter, reported.Jitter}, {&res.Down, reported.Down}, {&res.Up, reported.Up}} {
+		if *v.to == 0 {
+			*v.to = v.from
+		}
 	}
-	if err := m.store.Add(res); err != nil {
-		log.Printf("save result: %v", err)
-	}
+	res.Error, res.Code, res.Phase = "", "", phase
+	return res
 }
 
 // Stop cancels the test in progress and waits for it.
