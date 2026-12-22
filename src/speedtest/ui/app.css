@@ -24,6 +24,7 @@ svg { flex-shrink: 0; }
 .grow { flex-grow: 1; }
 .num { font-variant-numeric: tabular-nums; }
 .bad { color: var(--bad); }
+.sr { position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .st { display: flex; height: 100%; min-height: 0; }
 .side { width: 64px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 0; border-right: 1px solid var(--line); background: var(--card); }
@@ -43,15 +44,15 @@ svg { flex-shrink: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .lbl { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .btn { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap; }
-.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--muted); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #FFFFFF; font-weight: 600; }
-.btn:disabled { opacity: 0.55; cursor: default; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .btn.icon { width: 36px; padding: 0; }
 .btn.sm { height: 30px; padding: 0 10px; font-size: 13px; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; flex-shrink: 0; }
 .seg button { height: 28px; padding: 0 11px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-weight: 500; white-space: nowrap; }
 .seg button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14); }
-.seg button:disabled { cursor: default; }
+.seg button:disabled, .seg button[aria-disabled="true"] { cursor: default; }
 .seg.lg button { height: 32px; padding: 0 16px; }
 .switch { width: 44px; height: 24px; flex-shrink: 0; border: 0; padding: 0; border-radius: 999px; position: relative; background: var(--off); }
 .switch[aria-checked="true"] { background: var(--accent); }
