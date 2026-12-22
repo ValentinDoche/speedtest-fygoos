@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.1.0-1
+
+### Features
+
+- A failed test says why it failed, and in which phase. ([9d0713a](https://github.com/ValentinDoche/speedtest-fygoos/commit/9d0713a))
+- The CSV export has the reason and the phase of failed tests. ([ee9ccb1](https://github.com/ValentinDoche/speedtest-fygoos/commit/ee9ccb1))
+- Automatic runs have their own iperf3 server. ([860a70d](https://github.com/ValentinDoche/speedtest-fygoos/commit/860a70d))
+- Automatic runs of both providers show which test is in progress. ([ba6f849](https://github.com/ValentinDoche/speedtest-fygoos/commit/ba6f849))
+- The data used by a test and by a day of automatic runs is shown before you start them. ([aad8364](https://github.com/ValentinDoche/speedtest-fygoos/commit/aad8364))
+- The history chart has one curve per provider, in Mbps. ([4cb1370](https://github.com/ValentinDoche/speedtest-fygoos/commit/4cb1370))
+- Tests under half the usual download speed are in red in the history. ([2f8fb95](https://github.com/ValentinDoche/speedtest-fygoos/commit/2f8fb95))
+- Last runs lists manual tests too, marked Auto or Manual. ([ffc011a](https://github.com/ValentinDoche/speedtest-fygoos/commit/ffc011a))
+- The metrics token is hidden on the Metrics page, and replacing or deleting it asks for a confirmation. ([9b32c47](https://github.com/ValentinDoche/speedtest-fygoos/commit/9b32c47))
+- The app warns when the settings were reset or when the shared folder is missing. ([b305f48](https://github.com/ValentinDoche/speedtest-fygoos/commit/b305f48))
+- A view-only window says why, and where to run tests. ([e762795](https://github.com/ValentinDoche/speedtest-fygoos/commit/e762795))
+- The app settings say that a browser tab is view-only. ([26af2ca](https://github.com/ValentinDoche/speedtest-fygoos/commit/26af2ca))
+- A lost connection, a history that failed to load and an empty filter each have their own message. ([7e63947](https://github.com/ValentinDoche/speedtest-fygoos/commit/7e63947))
+- Clearer numbers, dates and lists. ([e1d8660](https://github.com/ValentinDoche/speedtest-fygoos/commit/e1d8660))
+
+### Fixes
+
+- Damaged settings no longer delete old results: a copy is kept and the valid settings are recovered. ([60b48fb](https://github.com/ValentinDoche/speedtest-fygoos/commit/60b48fb))
+- A cut or very long line in the history no longer loses other results. ([4604356](https://github.com/ValentinDoche/speedtest-fygoos/commit/4604356))
+- A stopped test is never saved as a result. ([bd3b918](https://github.com/ValentinDoche/speedtest-fygoos/commit/bd3b918))
+- Stop ends the whole automatic run, not only the test in progress. ([bbf1362](https://github.com/ValentinDoche/speedtest-fygoos/commit/bbf1362))
+- Automatic runs take place every day even when all their times are in the quiet hours, and stay on time when the clock changes. ([6d35eab](https://github.com/ValentinDoche/speedtest-fygoos/commit/6d35eab))
+- Cloudflare transfers that are refused no longer count in the speed. ([bd1625c](https://github.com/ValentinDoche/speedtest-fygoos/commit/bd1625c))
+- The iperf3 ping no longer includes the DNS lookup. ([151e53e](https://github.com/ValentinDoche/speedtest-fygoos/commit/151e53e))
+- iperf3 tries the next port when a connection is refused. ([7cd55a8](https://github.com/ValentinDoche/speedtest-fygoos/commit/7cd55a8))
+- Wrong answers from an iperf3 server no longer give absurd speeds. ([7915081](https://github.com/ValentinDoche/speedtest-fygoos/commit/7915081))
+- Impossible speeds are refused instead of breaking the page. ([b74e2f1](https://github.com/ValentinDoche/speedtest-fygoos/commit/b74e2f1))
+- Uninstall deletes only the files of Speedtest in the shared folder. ([a0d2789](https://github.com/ValentinDoche/speedtest-fygoos/commit/a0d2789))
+- The app starts again after a crash or a power cut. ([e03112e](https://github.com/ValentinDoche/speedtest-fygoos/commit/e03112e))
+- The page keeps the focus and the clicks while it updates. ([f954333](https://github.com/ValentinDoche/speedtest-fygoos/commit/f954333))
+- Long IPv6 addresses stay in their card. ([60e1e06](https://github.com/ValentinDoche/speedtest-fygoos/commit/60e1e06))
+- Security headers are on every response. ([6c13d61](https://github.com/ValentinDoche/speedtest-fygoos/commit/6c13d61))
+
+### CI/CD
+
+- Built with Go 1.27; a known vulnerability in the code blocks the release. ([990f648](https://github.com/ValentinDoche/speedtest-fygoos/commit/990f648))
+- Every pull request and every change on `main` is tested. ([4b92286](https://github.com/ValentinDoche/speedtest-fygoos/commit/4b92286))
+- Only the tested package is published, with a build provenance attestation. ([4238aba](https://github.com/ValentinDoche/speedtest-fygoos/commit/4238aba))
+- A failed release opens a single issue, which says when only the screenshots failed. ([533c9f9](https://github.com/ValentinDoche/speedtest-fygoos/commit/533c9f9))
+
 ## 1.0.0-2
 
 First release.
