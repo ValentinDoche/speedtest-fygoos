@@ -1,5 +1,5 @@
 #!/bin/bash
-# Integration test: install and run the built x86 package the way FygoOS does,
+# Integration test: install and run the built package the way FygoOS does,
 # then check the socket, the localhost port, External access and the desktop
 # entry. Used by the release workflow; also runs in WSL.
 #   tests/integration.sh [package.fpk]

@@ -7,6 +7,7 @@ Speedtest for FygoOS (fnOS): internet speed tests from the NAS with Cloudflare a
 - English everywhere, one commit per feature, no attribution line. LF line endings.
 - Go: `main.go` only parses flags and wires things; package `speedtest` does the work, one file per job (`manager.go`, `scheduler.go`, `store.go`, `config.go`, `metrics.go`, `server.go`, `view.go`, `meter.go`) and one file per provider (`provider_<name>.go`, implementing `Provider` in `result.go`). Standard library only (plus gateway-fygoos). Test names are sentences.
 - Tests: `go test ./...` (run on Windows too). Live tests against the real services: `SPEEDTEST_LIVE=1 SPEEDTEST_IPERF=ping.online.net:5200-5209 go test -run Live -v ./speedtest`. `tests/integration.sh` in WSL before tagging.
+- CI runs `tests/integration.sh` on x86-64 and on a native ARM64 runner (`ubuntu-24.04-arm`, job `test-arm64` in `release.yml`); both must pass before a release.
 - Release through CI only, tag `v<manifest version>` after the user tested on nas01 (`-PREVIEW` before).
 - UI design: Claude Design canvas https://claude.ai/artifact/1JJvcH5PRiaatm9oq34Kq4 (approved; 1100×596 window, nothing scrolls at page level, light and dark).
 

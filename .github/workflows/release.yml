@@ -65,8 +65,23 @@ jobs:
           path: dist/*.fpk
           if-no-files-found: error
 
-  release:
+  # The same package on a real ARM64 machine.
+  test-arm64:
     needs: test
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+
+      - name: Integration test
+        run: bash tests/integration.sh "$TEST_FPK"
+
+  release:
+    needs: [test, test-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
