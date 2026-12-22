@@ -9,8 +9,7 @@
       {
         "type": "switch",
         "field": "wizard_port_access",
-        "label": "External access",
-        "initValue": "false"
+        "label": "External access"
       },
       {
         "type": "text",

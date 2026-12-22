@@ -20,8 +20,7 @@
         "type": "switch",
         "field": "wizard_port_access",
         "label": "External access",
-        "helpText": "Lets other devices reach Speedtest on this port.",
-        "initValue": "false"
+        "helpText": "Lets other devices reach Speedtest on this port."
       },
       {
         "type": "radio",

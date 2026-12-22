@@ -1,9 +1,10 @@
 appname=speedtest
-version=1.0.0-1
+version=1.0.0-2
 display_name=Speedtest
 desc=<p>Test your NAS's internet speed (download, upload, ping) with Cloudflare or any iperf3 server, on demand or on a schedule, with a history and a Prometheus endpoint.</p><p><br><a href="https://github.com/ValentinDoche/speedtest-fygoos">Package repository</a></p>
 source=thirdparty
 platform=all
+os_min_version=1.2.1010
 maintainer=ValentinD
 maintainer_url=https://github.com/ValentinDoche/speedtest-fygoos
 distributor=ValentinD
