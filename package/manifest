@@ -12,4 +12,4 @@ desktop_uidir=ui
 desktop_applaunchname=speedtest.main
 checkport=false
 ctl_stop=true
-changelog=First release: Cloudflare and iperf3 tests, history, automatic runs, Prometheus /metrics.
+changelog=First release. Features: Cloudflare and iperf3 tests: ping, jitter, download and upload. History with averages, chart and CSV export. Automatic runs with quiet hours. Prometheus /metrics endpoint, off by default. Test, History, Schedule and Metrics pages in a FygoOS window.

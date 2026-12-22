@@ -8,7 +8,9 @@ Speedtest for FygoOS (fnOS): internet speed tests from the NAS with Cloudflare a
 - Go: `main.go` only parses flags and wires things; package `speedtest` does the work, one file per job (`manager.go`, `scheduler.go`, `store.go`, `config.go`, `metrics.go`, `server.go`, `view.go`, `meter.go`) and one file per provider (`provider_<name>.go`, implementing `Provider` in `result.go`). Standard library only (plus gateway-fygoos). Test names are sentences.
 - Tests: `go test ./...` (run on Windows too). Live tests against the real services: `SPEEDTEST_LIVE=1 SPEEDTEST_IPERF=ping.online.net:5200-5209 go test -run Live -v ./speedtest`. `tests/integration.sh` in WSL before tagging.
 - CI runs `tests/integration.sh` on x86-64 and on a native ARM64 runner (`ubuntu-24.04-arm`, job `test-arm64` in `release.yml`); both must pass before a release.
-- Release through CI only, tag `v<manifest version>` after the user tested on nas01 (`-PREVIEW` before).
+- Release through CI only, tag `v<manifest version>`, no previews. CI also installs and upgrades the package on a real FygoOS (`fygoos-test.yml` of openspeedtest-fygoos).
+- Release notes: a `## <version>` section on top of `CHANGELOG.md`, published as is; a missing or malformed one stops the release. First line: the upstream version with a link to its release notes. Then `### Features`, `### Fixes`, `### Core` (upstream app update, gateway-fygoos) and `### CI/CD` (only when the build, test or release process changes, not the tests a version went through), in this order, only those with entries. One change per line, short and professional, ending with a link to the commit that makes it: `- Change. ([abc1234](https://github.com/<owner>/<repo>/commit/abc1234))`. List what changed since the last release, never a loose paragraph. `changelog` in the manifest (shown in the App Center): the same Features, Fixes and Core in one line.
+- gateway-fygoos is pinned in `src/go.mod`, like a `package.json`. `check-upstream.yml` (every 8 h) bumps it on `main` when gateway-fygoos has a new minor or patch tag: it ships with the next version of the app, no release for the gateway alone. Exception: a security version (a line `Security: ...` in the tag message) bumps the package revision, tags and releases by itself, tests included. A major version opens an issue. A failed release opens an issue.
 - UI design: Claude Design canvas https://claude.ai/artifact/1JJvcH5PRiaatm9oq34Kq4 (approved; 1100×596 window, nothing scrolls at page level, light and dark).
 
 ## Manifest
@@ -34,3 +36,7 @@ Speedtest for FygoOS (fnOS): internet speed tests from the NAS with Cloudflare a
 
 - One test at a time; a scheduled slot is skipped if a test is running.
 - `speedtest_runs_total` restarts at 0 with the server.
+
+## README images
+
+Every image in `docs/screenshots/` is taken on FygoOS and renewed by each release (`hero` is the app window on `background.png`, the bare FygoOS desktop); a missing one blocks the release.

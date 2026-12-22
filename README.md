@@ -6,7 +6,9 @@
 
 Test your NAS's internet speed (download, upload, ping) from the FygoOS desktop, on demand or on a schedule, with a history and a Prometheus endpoint.
 
-[![Release](https://img.shields.io/github/v/release/ValentinDoche/speedtest-fygoos?include_prereleases&label=release)](../../releases/latest)
+[![Release](https://img.shields.io/github/v/release/ValentinDoche/speedtest-fygoos?label=release)](../../releases/latest)
+
+<img src="docs/screenshots/hero.png" width="860" alt="Speedtest running in a FygoOS window">
 
 </div>
 
@@ -21,9 +23,22 @@ Test your NAS's internet speed (download, upload, ping) from the FygoOS desktop,
 
 ## Install
 
+You need **FygoOS 1.2.1010 or later** (System Settings → Device Information shows your version).
+
 1. Download `speedtest.fpk` from the [latest release](../../releases/latest), or [build it](#build).
 2. In FygoOS, open **App Center → Manual install** and pick the file. The package is unsigned, so FygoOS shows a warning.
 3. Open **Speedtest** from the desktop and press **Start**.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/install.png" alt="Install form"></td>
+    <td width="50%"><img src="docs/screenshots/app-center.png" alt="Speedtest in the App Center"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Install form</sub></td>
+    <td align="center"><sub>Speedtest in the App Center</sub></td>
+  </tr>
+</table>
 
 ## Port and external access
 
@@ -31,6 +46,17 @@ Test your NAS's internet speed (download, upload, ping) from the FygoOS desktop,
 - Tests and settings can only be changed from the FygoOS window, by an admin. Through the port, the app is view-only.
 - The FygoOS window shares the FygoOS origin; the port serves plain HTTP (use HTTPS through a reverse proxy beyond your network).
 - Settings and history are in the **Speedtest** shared folder (`config.json`, `results.jsonl`). The metrics token is stored there too.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="External access and port"></td>
+    <td width="50%"><img src="docs/screenshots/settings-general.png" alt="Address in FygoOS, no port"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>External access and port</sub></td>
+    <td align="center"><sub>Address in FygoOS, no port</sub></td>
+  </tr>
+</table>
 
 ### Prometheus
 
