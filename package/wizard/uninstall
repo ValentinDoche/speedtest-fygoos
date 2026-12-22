@@ -6,7 +6,7 @@
         "type": "radio",
         "field": "wizard_delete_data",
         "label": "Speedtest data",
-        "helpText": "Your test history and settings.",
+        "helpText": "Your settings (config.json) and test history (results.jsonl) in the Speedtest shared folder. Your other files in this folder are always kept.",
         "initValue": "false",
         "options": [
           { "label": "Keep it for a future reinstall", "value": "false" },
