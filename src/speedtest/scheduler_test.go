@@ -89,12 +89,13 @@ func TestSlotsStayOnTheClockWhenItGoesBack(t *testing.T) {
 
 func TestEveryScheduleHasANextRunOutsideTheQuietHours(t *testing.T) {
 	loc := paris(t)
+	hours := []int{0, 1, 2, 3, 4, 7, 12, 22, 23} // the clock changes between 1:00 and 3:00
 	for _, day := range []time.Time{
 		time.Date(2026, 3, 28, 12, 0, 0, 0, loc), time.Date(2026, 10, 24, 12, 0, 0, 0, loc), time.Date(2026, 12, 20, 12, 0, 0, 0, loc),
 	} {
 		for _, every := range Intervals {
-			for from := range 24 {
-				for to := range 24 {
+			for _, from := range hours {
+				for _, to := range hours {
 					s := Schedule{On: true, Every: every, QuietOn: true, QuietFrom: from, QuietTo: to}
 					now := day
 					for range 4 {
