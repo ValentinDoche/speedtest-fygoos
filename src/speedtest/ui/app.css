@@ -39,7 +39,12 @@ svg { flex-shrink: 0; }
 .main { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; }
 .top { height: 60px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--line); }
 .content { flex-grow: 1; min-height: 0; padding: 20px 24px; overflow: hidden; display: flex; flex-direction: column; gap: 14px; }
-.notice { padding: 10px 14px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-weight: 500; flex-shrink: 0; }
+.content:has(> .notices) { padding: 12px 24px 14px; gap: 10px; }
+.notices { flex-shrink: 0; border-radius: 10px; overflow: hidden; font-size: 13px; line-height: 18px; font-weight: 500; }
+.notice { padding: 8px 14px; background: var(--accent-soft); color: var(--accent-text); }
+.notices.many .notice { padding: 3px 14px; }
+.notice.warn { background: var(--up-soft); color: var(--up); }
+.notice.bad { background: var(--bad-soft); color: var(--bad); }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .lbl { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }

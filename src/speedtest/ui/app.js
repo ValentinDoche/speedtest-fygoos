@@ -259,7 +259,15 @@
     return '<header class="top"><h1>' + title + '</h1><div class="grow"></div>' +
       (state.canEdit ? "" : '<span class="chip">View only</span>') + (right || "") + "</header>";
   }
-  function notice() { return ui.error ? '<div class="notice" role="alert">' + esc(ui.error) + "</div>" : ""; }
+  // content is the body of a page, under the messages that apply to all pages.
+  function content(body) {
+    var list = [];
+    if (ui.error) list.push(["bad", ui.error]);
+    if (!state.canEdit) list.push(["info", "View only. To run tests or change settings, open Speedtest from the FygoOS desktop as an admin."]);
+    return '<div class="content">' + (list.length ? '<div class="notices' + (list.length > 1 ? " many" : "") + '">' + list.map(function (n) {
+      return '<div class="notice ' + n[0] + '" data-key="' + esc(n[1]) + '"' + (n[0] === "bad" ? ' role="alert"' : "") + ">" + esc(n[1]) + "</div>";
+    }).join("") + "</div>" : "") + body + "</div>";
+  }
 
   // ---------- Test ----------
   function niceScale(v) {
@@ -345,9 +353,9 @@
       '</b></div><div style="min-width:0"><span class="muted">Server</span><b title="' + esc(d.server) + '">' +
       esc((running ? live.server : d.server) || "—") + "</b></div></section></div>";
 
-    return top("Speed test") + '<div class="content">' + notice() + '<div class="test"><section class="card gaugecard">' +
+    return top("Speed test") + content('<div class="test"><section class="card gaugecard">' +
       '<div class="steps">' + steps + '<div class="grow"></div><span class="num small muted">' + status + "</span></div>" +
-      '<div class="grow"></div>' + gauge + '<div class="grow"></div>' + controls + "</section>" + stats + "</div></div>";
+      '<div class="grow"></div>' + gauge + '<div class="grow"></div>' + controls + "</section>" + stats + "</div>");
   }
 
   // ---------- History ----------
@@ -386,7 +394,7 @@
     var right = seg("histprovider", [["all", "All"], ["cloudflare", "Cloudflare"], ["iperf3", "iperf3"]], ui.histProvider, "Provider") +
       seg("histdays", [[7, "7d"], [30, "30d"], [90, "90d"]], ui.histDays, "Range") +
       '<a class="btn" href="api/export.csv?days=' + ui.histDays + '" download>' + icon("file", 16, 2) + "CSV</a>";
-    return top("History", right) + '<div class="content">' + kpis + chart + table + "</div>";
+    return top("History", right) + content(kpis + chart + table);
   }
   function drawChart() {
     var svg = document.getElementById("chart");
@@ -467,7 +475,7 @@
     var runsCard = '<section class="card runs"><div class="lbl">Last runs</div>' +
       (runs ? "<ul>" + runs + "</ul>" : '<div class="empty small">No automatic runs yet</div>') + "</section>";
     return top("Schedule", '<span style="font-weight:500">Auto runs</span>' + sw("auto", s.on, "Auto runs", edit)) +
-      '<div class="content">' + notice() + '<div class="two">' + form + '<div class="col">' + nextCard + runsCard + "</div></div></div>";
+      content('<div class="two">' + form + '<div class="col">' + nextCard + runsCard + "</div></div>");
   }
   function shortErr(e) { e = String(e || ""); return e.length > 28 ? e.slice(0, 27) + "…" : e; }
 
@@ -497,8 +505,8 @@
     var previewCard = '<section class="card codecard"><div class="lbl">Preview</div><pre class="mono">' +
       (preview || '<span class="c"># Open from the FygoOS desktop to see the preview.</span>') + "</pre></section>";
     return top("Metrics", '<span class="mono" style="font-weight:600;font-size:14px">/metrics</span>' + sw("metrics", m.on, "/metrics endpoint", edit)) +
-      '<div class="content">' + notice() + '<div class="two' + (m.on ? "" : " off") + '" style="grid-template-columns:1fr 1.1fr">' +
-      '<div class="mcol">' + endpoint + ymlCard + "</div>" + previewCard + "</div></div>";
+      content('<div class="two' + (m.on ? "" : " off") + '" style="grid-template-columns:1fr 1.1fr">' +
+      '<div class="mcol">' + endpoint + ymlCard + "</div>" + previewCard + "</div>");
   }
   function copyBtn(key, text, label, disabled) {
     return '<button type="button" class="btn icon" data-action="copy" data-key="' + key + '" data-text="' + esc(text) + '" aria-label="' + label +
