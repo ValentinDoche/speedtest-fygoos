@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"net/http"
 	"regexp"
@@ -34,7 +34,14 @@ const (
 	cfDownBytes = 25_000_000
 	cfUpBytes   = 8_000_000
 	userAgent   = "speedtest-fygoos"
+
+	cfMaxRefused = 3 // refused transfers that fail a direction
 )
+
+// httpError is an HTTP answer other than 2xx.
+type httpError struct{ status int }
+
+func (e *httpError) Error() string { return "HTTP " + strconv.Itoa(e.status) }
 
 // client: one TCP connection per stream (HTTP/2 would share one).
 func (p *CloudflareProvider) client() *http.Client {
@@ -86,7 +93,7 @@ func (p *CloudflareProvider) Run(ctx context.Context, _ string, report Report) (
 	report(PhasePing, 0, res)
 	rtts, vars, err := p.pings(ctx, c)
 	if err != nil {
-		return res, fmt.Errorf("ping: %w", err)
+		return res, cfFailed(PhasePing, err)
 	}
 	res.Ping, res.Jitter = latency(rtts)
 	if len(vars) > 0 {
@@ -94,28 +101,75 @@ func (p *CloudflareProvider) Run(ctx context.Context, _ string, report Report) (
 	}
 
 	report(PhaseDownload, 0, res)
-	var down counter
-	res.Down = measure(ctx, p.Duration, 2*time.Second, &down, func(r float64) { report(PhaseDownload, r, res) },
-		func(ctx context.Context) { p.streams(ctx, func() error { return p.download(ctx, c, &down) }) })
-	if res.Down == 0 {
-		return res, fmt.Errorf("download: %w", firstErr(ctx, ErrNoData))
+	res.Down, err = p.direction(ctx, c, p.download, func(r float64) { report(PhaseDownload, r, res) })
+	if err != nil {
+		return res, cfFailed(PhaseDownload, err)
 	}
 
 	report(PhaseUpload, 0, res)
-	var up counter
-	res.Up = measure(ctx, p.Duration, 2*time.Second, &up, func(r float64) { report(PhaseUpload, r, res) },
-		func(ctx context.Context) { p.streams(ctx, func() error { return p.upload(ctx, c, &up) }) })
-	if res.Up == 0 {
-		return res, fmt.Errorf("upload: %w", firstErr(ctx, ErrNoData))
+	res.Up, err = p.direction(ctx, c, p.upload, func(r float64) { report(PhaseUpload, r, res) })
+	if err != nil {
+		return res, cfFailed(PhaseUpload, err)
 	}
 	return res, nil
 }
 
-func firstErr(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+// cfFailed is failed for a server the user can't choose: when its name is
+// unknown or its connection refused, the NAS has no working internet access.
+func cfFailed(phase string, err error) error {
+	code, _ := Classify(err)
+	if code == CodeHostNotFound || code == CodeRefused {
+		code = CodeNoNetwork
 	}
-	return err
+	return &TestError{Code: code, Phase: phase, Err: err}
+}
+
+// direction measures the rate of transfer, repeated on every connection. It
+// fails at the third refused request, or when nothing was transferred, with
+// the first refusal (else the first error) as the cause.
+func (p *CloudflareProvider) direction(ctx context.Context, c *http.Client,
+	transfer func(context.Context, *http.Client, *counter) error, live func(float64)) (float64, error) {
+	tctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var (
+		n              counter
+		mu             sync.Mutex
+		refused        int
+		refusal, first error
+	)
+	bps := measure(tctx, p.Duration, 2*time.Second, &n, live, func(ctx context.Context) {
+		p.streams(ctx, func() error {
+			err := transfer(ctx, c, &n)
+			mu.Lock()
+			defer mu.Unlock()
+			var he *httpError
+			switch {
+			case errors.As(err, &he):
+				if refused++; refused == 1 {
+					refusal = err
+				}
+				if refused == cfMaxRefused {
+					stop()
+				}
+			case err != nil && first == nil && ctx.Err() == nil:
+				first = err
+			}
+			return err
+		})
+	})
+	switch {
+	case ctx.Err() != nil: // stopped: a partial rate is not a result
+		return 0, ctx.Err()
+	case refused >= cfMaxRefused:
+		return 0, refusal
+	case bps > 0:
+		return bps, nil
+	case refusal != nil:
+		return 0, refusal
+	case first != nil:
+		return 0, first
+	}
+	return 0, ErrNoData
 }
 
 func (p *CloudflareProvider) meta(ctx context.Context, c *http.Client) (cfMeta, error) {
@@ -132,7 +186,7 @@ func (p *CloudflareProvider) meta(ctx context.Context, c *http.Client) (cfMeta, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return m, fmt.Errorf("meta: HTTP %d", resp.StatusCode)
+		return m, &httpError{resp.StatusCode}
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&m)
 	return m, err
@@ -168,7 +222,7 @@ func (p *CloudflareProvider) pings(ctx context.Context, c *http.Client) (rtts, v
 		resp.Body.Close()
 		cancel()
 		if resp.StatusCode != http.StatusOK {
-			return nil, nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+			return nil, nil, &httpError{resp.StatusCode}
 		}
 		timing := strings.Join(resp.Header.Values("Server-Timing"), ",")
 		if m := cfL4Var.FindStringSubmatch(timing); m != nil && i > 0 {
@@ -219,8 +273,8 @@ func (p *CloudflareProvider) download(ctx context.Context, c *http.Client, n *co
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	if resp.StatusCode/100 != 2 {
+		return &httpError{resp.StatusCode}
 	}
 	_, err = io.Copy(n, resp.Body)
 	return err
@@ -245,7 +299,8 @@ func (p *CloudflareProvider) upload(ctx context.Context, c *http.Client, n *coun
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10)) //nolint:errcheck // small answer
 	resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		body.takeBack() // counted while it was sent
+		return &httpError{resp.StatusCode}
 	}
 	return nil
 }

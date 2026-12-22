@@ -15,18 +15,47 @@ const (
 )
 
 // counter counts bytes moved by the test streams.
-type counter struct{ n atomic.Int64 }
+type counter struct {
+	n     atomic.Int64
+	taken atomic.Bool // some bytes were taken back
+}
 
 func (c *counter) Write(p []byte) (int, error) { c.n.Add(int64(len(p))); return len(p), nil }
+
+// takeBack removes bytes that turned out not to be part of the test.
+func (c *counter) takeBack(n int64) {
+	if n <= 0 {
+		return
+	}
+	c.taken.Store(true)
+	for {
+		old := c.n.Load()
+		if c.n.CompareAndSwap(old, max(0, old-n)) {
+			return
+		}
+	}
+}
 
 // countingReader counts what the HTTP client reads from it (upload bodies).
 type countingReader struct {
 	c    *counter
-	left int64
 	buf  []byte
+	mu   sync.Mutex // the client may still read after the answer
+	left int64
+	read int64
+}
+
+// takeBack uncounts everything read so far and ends the body.
+func (r *countingReader) takeBack() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.c.takeBack(r.read)
+	r.left, r.read = 0, 0
 }
 
 func (r *countingReader) Read(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.left <= 0 {
 		return 0, io.EOF
 	}
@@ -35,13 +64,15 @@ func (r *countingReader) Read(p []byte) (int, error) {
 		n = int(r.left)
 	}
 	r.left -= int64(n)
+	r.read += int64(n)
 	r.c.n.Add(int64(n))
 	return n, nil
 }
 
 // measure runs work for d while the streams add bytes to c. It reports the
 // rate over the last second every 250 ms and returns the average rate in
-// bits/s, leaving out the first warm period (TCP slow start).
+// bits/s, leaving out the first warm period (TCP slow start) unless bytes were
+// taken back: the count at the end of that period may include some of them.
 func measure(ctx context.Context, d, warm time.Duration, c *counter, live func(float64), work func(context.Context)) float64 {
 	wctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
@@ -79,14 +110,14 @@ loop:
 				}
 			}
 			if dt := now.Sub(old.t).Seconds(); dt > 0 && live != nil {
-				live(float64(s.n-old.n) * 8 / dt)
+				live(float64(max(0, s.n-old.n)) * 8 / dt)
 			}
 		}
 	}
 	end := sample{time.Now(), c.n.Load()}
 	cancel()
 	wg.Wait()
-	if base == nil || end.t.Sub(base.t) < time.Second {
+	if base == nil || c.taken.Load() || end.t.Sub(base.t) < time.Second {
 		base = &samples[0]
 	}
 	dt := end.t.Sub(base.t).Seconds()

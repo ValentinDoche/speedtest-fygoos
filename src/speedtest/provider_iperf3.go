@@ -22,11 +22,16 @@ import (
 type Iperf3Provider struct {
 	Streams  int
 	Duration time.Duration // per direction
+
+	hello time.Duration // longest wait for the server's first answer
+	dial  func(ctx context.Context, addr string) (net.Conn, error)
 }
 
 // NewIperf3 returns the provider with its usual settings.
 func NewIperf3() *Iperf3Provider {
-	return &Iperf3Provider{Streams: 4, Duration: 10 * time.Second}
+	d := net.Dialer{Timeout: 10 * time.Second}
+	return &Iperf3Provider{Streams: 4, Duration: 10 * time.Second, hello: iperfHello,
+		dial: func(ctx context.Context, addr string) (net.Conn, error) { return d.DialContext(ctx, "tcp", addr) }}
 }
 
 // iperf3 control states (iperf_api.h).
@@ -81,44 +86,56 @@ func ParseServer(s string) (host string, ports []int, err error) {
 }
 
 // Run implements Provider: download (reverse mode), then upload. Ping is the
-// TCP connection time to the server, from the download test's connections
-// (no extra connections: public servers take one client at a time).
+// TCP connection time to the server, from the download test's data
+// connections (no extra connections: public servers take one client at a time).
 func (p *Iperf3Provider) Run(ctx context.Context, server string, report Report) (Result, error) {
 	host, ports, err := ParseServer(server)
 	if err != nil {
-		return Result{Provider: Iperf3, Server: server}, err
+		return Result{Provider: Iperf3, Server: server}, failed(PhasePing, err)
 	}
 	res := Result{Provider: Iperf3, Server: strings.TrimSpace(server)}
 	report(PhasePing, 0, res)
 	var rtts []time.Duration
+	phase := PhasePing // until the server starts the test: no connection, busy...
 	started := func() {
+		phase = PhaseDownload
 		res.Ping, res.Jitter = latency(rtts)
 		report(PhaseDownload, 0, res)
 	}
 	res.Down, err = p.test(ctx, host, ports, true, &rtts, started, func(r float64) { report(PhaseDownload, r, res) })
 	if err != nil {
-		return res, fmt.Errorf("download: %w", err)
+		return res, failed(phase, err)
 	}
 	report(PhaseUpload, 0, res)
 	res.Up, err = p.test(ctx, host, ports, false, nil, nil, func(r float64) { report(PhaseUpload, r, res) })
 	if err != nil {
-		return res, fmt.Errorf("upload: %w", err)
+		return res, failed(PhaseUpload, err)
 	}
 	return res, nil
 }
 
-// test runs one direction, trying each port until a server is free.
+// test runs one direction, trying the next port while a server is busy or
+// nothing listens there. When every port fails so, busy wins over refused.
 func (p *Iperf3Provider) test(ctx context.Context, host string, ports []int, reverse bool,
 	rtts *[]time.Duration, started func(), live func(float64)) (float64, error) {
-	err := ErrServerBusy
+	var last error
 	for _, port := range ports {
-		var bps float64
-		bps, err = p.session(ctx, net.JoinHostPort(host, strconv.Itoa(port)), reverse, rtts, started, live)
-		if !errors.Is(err, ErrServerBusy) {
+		bps, err := p.session(ctx, net.JoinHostPort(host, strconv.Itoa(port)), reverse, rtts, started, live)
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		switch {
+		case errors.Is(err, ErrServerBusy):
+			last = err
+		case isRefused(err):
+			if last == nil {
+				last = err
+			}
+		default:
 			return bps, err
 		}
 	}
-	return 0, err
+	return 0, last
 }
 
 type iperfStream struct {
@@ -194,30 +211,26 @@ func readJSONMsg(r io.Reader, v any) error {
 // still in our socket buffers never reached it).
 func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 	rtts *[]time.Duration, started func(), live func(float64)) (float64, error) {
-	d := net.Dialer{Timeout: 10 * time.Second}
-	dial := func() (net.Conn, error) {
-		t := time.Now()
-		c, err := d.DialContext(ctx, "tcp", addr)
-		if err == nil && rtts != nil {
-			*rtts = append(*rtts, time.Since(t))
-		}
-		return c, err
-	}
-	ctrl, err := dial()
+	// Not timed: it includes the DNS lookup.
+	ctrl, err := p.dial(ctx, addr)
 	if err != nil {
 		return 0, err
 	}
+	if rtts != nil {
+		*rtts = nil // forget those of a port that was busy
+	}
 	defer ctrl.Close()
-	stop := context.AfterFunc(ctx, func() { ctrl.SetDeadline(time.Now()) }) //nolint:errcheck
+	// Closed, not given a deadline: the ones set below would replace it.
+	stop := context.AfterFunc(ctx, func() { ctrl.Close() })
 	defer stop()
 	// A server busy with another client may not answer at all: give it a few
 	// seconds, then try the next port.
-	ctrl.SetDeadline(time.Now().Add(iperfHello)) //nolint:errcheck
+	ctrl.SetDeadline(time.Now().Add(p.hello)) //nolint:errcheck
 	first := true
 
 	cookie := iperfCookie()
 	if _, err := ctrl.Write(cookie); err != nil {
-		return 0, err
+		return 0, badServer(err)
 	}
 	rd := bufio.NewReader(ctrl)
 	var (
@@ -225,6 +238,7 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 		got     counter
 		bps     float64
 		elapsed float64
+		seen    [256]bool
 	)
 	defer func() {
 		for _, c := range data {
@@ -240,12 +254,19 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 			if first && isTimeout(err) {
 				return 0, ErrServerBusy
 			}
-			return 0, fmt.Errorf("iperf3 server closed the connection: %w", err)
+			if isTimeout(err) {
+				return 0, badServer(err)
+			}
+			return 0, badServer(fmt.Errorf("iperf3 server closed the connection: %w", err))
 		}
 		if first {
 			first = false
 			ctrl.SetDeadline(time.Now().Add(p.Duration + 60*time.Second)) //nolint:errcheck // fail rather than hang
 		}
+		if seen[state] { // a test goes through each state once
+			return 0, badServer(fmt.Errorf("repeated iperf3 state %d", state))
+		}
+		seen[state] = true
 		switch state {
 		case iperfParamExchange:
 			params := map[string]any{
@@ -256,17 +277,21 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 				params["reverse"] = true
 			}
 			if err := writeJSONMsg(ctrl, params); err != nil {
-				return 0, err
+				return 0, badServer(err)
 			}
 		case iperfCreateStreams:
 			for i := 0; i < p.Streams; i++ {
-				c, err := dial()
+				t := time.Now()
+				c, err := p.dial(ctx, ctrl.RemoteAddr().String()) // no lookup, same machine
 				if err != nil {
 					return 0, err
 				}
+				if rtts != nil {
+					*rtts = append(*rtts, time.Since(t))
+				}
 				data = append(data, c)
 				if _, err := c.Write(cookie); err != nil {
-					return 0, err
+					return 0, badServer(err)
 				}
 			}
 		case iperfTestStart:
@@ -283,7 +308,7 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 				return 0, ctx.Err()
 			}
 			if _, err := ctrl.Write([]byte{iperfTestEnd}); err != nil {
-				return 0, err
+				return 0, badServer(err)
 			}
 		case iperfExchangeResults:
 			ours := iperfResults{SenderRetr: -1, Streams: []iperfStream{}}
@@ -294,11 +319,11 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 				ours.Streams[0].Bytes = got.n.Load()
 			}
 			if err := writeJSONMsg(ctrl, ours); err != nil {
-				return 0, err
+				return 0, badServer(err)
 			}
 			var theirs iperfResults
 			if err := readJSONMsg(rd, &theirs); err != nil {
-				return 0, err
+				return 0, badServer(err)
 			}
 			if !reverse {
 				var sum int64
@@ -307,8 +332,8 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 					sum += s.Bytes
 					end = max(end, s.EndTime-s.StartTime)
 				}
-				if end <= 0 {
-					end = elapsed
+				if end < elapsed/2 || end > elapsed*2 {
+					end = elapsed // missing or absurd
 				}
 				if sum > 0 && end > 0 {
 					bps = float64(sum) * 8 / end
@@ -325,11 +350,11 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 		case iperfServerError:
 			var codes [8]byte
 			io.ReadFull(rd, codes[:]) //nolint:errcheck // best effort
-			return 0, fmt.Errorf("iperf3 server error %d", int32(binary.BigEndian.Uint32(codes[:4])))
+			return 0, badServer(fmt.Errorf("iperf3 server error %d", int32(binary.BigEndian.Uint32(codes[:4]))))
 		case iperfServerTerminate:
-			return 0, errors.New("the iperf3 server stopped the test")
+			return 0, badServer(errors.New("the iperf3 server stopped the test"))
 		default:
-			return 0, fmt.Errorf("unexpected iperf3 state %d", state)
+			return 0, badServer(fmt.Errorf("unexpected iperf3 state %d", state))
 		}
 	}
 }
