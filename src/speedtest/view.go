@@ -3,6 +3,7 @@ package speedtest
 import (
 	"bufio"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,8 +29,8 @@ const EnvDataFallback = "SPEEDTEST_DATA_FALLBACK"
 // View is everything the UI shows, from GET api/state.
 type View struct {
 	Live         Live              `json:"live"`
-	Last         map[string]Result `json:"last"` // newest result per provider
-	Recent       []Result          `json:"recent"`
+	Last         map[string]Result `json:"last"`   // newest result per provider
+	Recent       []Result          `json:"recent"` // newest first, automatic and manual
 	Config       Config            `json:"config"`
 	NextRun      *time.Time        `json:"nextRun"`
 	Scrape       *Scrape           `json:"scrape"`
@@ -49,18 +50,13 @@ func (m *Manager) View(canEdit bool, settingsPath string) View {
 		Last: map[string]Result{}, CanEdit: canEdit,
 		Intervals: Intervals, KeepOptions: KeepOptions, IperfPresets: IperfPresets,
 	}
-	v.Recent = m.store.Last(8, func(r Result) bool { return r.Trigger == Auto })
-	for _, p := range []string{Cloudflare, Iperf3} {
-		if r := m.store.Last(1, func(r Result) bool { return r.Provider == p }); len(r) == 1 {
-			v.Last[p] = r[0]
-		}
-	}
 	m.mu.Lock()
 	v.Live = m.live
 	if m.live.Running {
 		v.Live.Elapsed = m.opts.Now().Sub(m.phaseStart).Seconds()
 	}
 	v.Config = m.cfg
+	v.Warnings = slices.Clone(m.warnings)
 	if !m.nextRun.IsZero() {
 		t := m.nextRun
 		v.NextRun = &t
@@ -70,6 +66,13 @@ func (m *Manager) View(canEdit bool, settingsPath string) View {
 		v.Scrape = &s
 	}
 	m.mu.Unlock()
+	// After Live: a test shown as finished is in the history already.
+	v.Recent = m.store.Last(8, func(Result) bool { return true })
+	for _, p := range []string{Cloudflare, Iperf3} {
+		if r := m.store.Last(1, func(r Result) bool { return r.Provider == p }); len(r) == 1 {
+			v.Last[p] = r[0]
+		}
+	}
 	if !canEdit && v.Config.Metrics.Token != "" {
 		v.Config.Metrics.Token = "hidden"
 	}

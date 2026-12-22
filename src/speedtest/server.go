@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,7 +21,7 @@ const (
 	maxBody         = 16 << 10
 	requestedWith   = "speedtest" // X-Requested-With on changes: forces a CORS preflight cross-site
 	contentSecurity = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-		"connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+		"connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'"
 )
 
 // Handler serves the UI, the API and /metrics, under prefix or not (the
@@ -54,6 +55,9 @@ func Handler(m *Manager, prefix, settingsPath string, fromSocket func(*http.Requ
 	mux.HandleFunc("POST /api/settings", a.change(a.settingsChange))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentSecurity)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		if r.URL.Path == prefix {
 			http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
 			return
@@ -63,8 +67,6 @@ func Handler(m *Manager, prefix, settingsPath string, fromSocket func(*http.Requ
 		if r2.URL.Path == "" {
 			r2.URL.Path = "/"
 		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
 		mux.ServeHTTP(w, r2)
 	})
 }
@@ -73,9 +75,6 @@ func uiHandler(files http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Revalidate every time: a new package must not run with an old app.js.
 		w.Header().Set("Cache-Control", "no-cache")
-		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
-			w.Header().Set("Content-Security-Policy", contentSecurity)
-		}
 		files.ServeHTTP(w, r)
 	})
 }
@@ -100,10 +99,15 @@ func (a api) canEdit(r *http.Request) bool {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	b, err := json.Marshal(v) // before the status: a failure must not look like an answer
+	if err != nil {
+		log.Printf("answer: %v", err)
+		code, b = http.StatusInternalServerError, []byte(`{"error":"Something went wrong. See the log of the app."}`)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v) //nolint:errcheck // the client may be gone
+	w.Write(append(b, '\n')) //nolint:errcheck // the client may be gone
 }
 
 func writeError(w http.ResponseWriter, code int, msg string) {
@@ -131,12 +135,12 @@ func (a api) export(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="speedtest-`+time.Now().Format("2006-01-02")+`.csv"`)
 	w.Header().Set("Cache-Control", "no-store")
 	c := csv.NewWriter(w)
-	c.Write([]string{"time", "provider", "server", "isp", "ip", "download_mbps", "upload_mbps", "ping_ms", "jitter_ms", "trigger", "error"}) //nolint:errcheck
+	c.Write([]string{"time", "provider", "server", "isp", "ip", "download_mbps", "upload_mbps", "ping_ms", "jitter_ms", "trigger", "error", "code", "phase"}) //nolint:errcheck
 	mbps := func(v float64) string { return strconv.FormatFloat(v/1e6, 'f', 2, 64) }
 	ms := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
 	for _, x := range a.m.History(days(r)) {
 		c.Write([]string{x.Time.Format(time.RFC3339), x.Provider, csvSafe(x.Server), csvSafe(x.ISP), x.IP, //nolint:errcheck
-			mbps(x.Down), mbps(x.Up), ms(x.Ping), ms(x.Jitter), x.Trigger, csvSafe(x.Error)})
+			mbps(x.Down), mbps(x.Up), ms(x.Ping), ms(x.Jitter), x.Trigger, csvSafe(x.Error), x.Code, x.Phase})
 	}
 	c.Flush()
 }
@@ -194,7 +198,8 @@ type runRequest struct {
 	Server   string `json:"server"`
 }
 
-// run starts a test and remembers the choice for the next time.
+// run starts a test and remembers the choice for the next time. The automatic
+// runs keep their own server.
 func (a api) run(_ *http.Request, body json.RawMessage) error {
 	var req runRequest
 	if err := json.Unmarshal(body, &req); err != nil {
@@ -240,6 +245,7 @@ func (a api) settingsChange(_ *http.Request, body json.RawMessage) error {
 		}
 		if req.Schedule != nil {
 			c.Schedule = *req.Schedule
+			c.Schedule.IperfServer = strings.TrimSpace(c.Schedule.IperfServer)
 		}
 		if req.KeepDays != nil {
 			c.KeepDays = *req.KeepDays
