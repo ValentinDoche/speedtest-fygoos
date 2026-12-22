@@ -121,6 +121,28 @@
     return { phase: r.phase || raw.split(":")[0], short: t[0], text: t[1] };
   }
 
+  // Data moved by a test: 10 s each way at the speeds of the last good result.
+  function perRun(provider) {
+    var r = [state.last[provider]].concat(state.recent).filter(function (r) { return r && r.provider === provider && !r.error && r.down; })[0];
+    return r ? (r.down + r.up) * 10 / 8 : 0;
+  }
+  function size(bytes) {
+    var gb = bytes / 1e9;
+    return gb >= 10 ? Math.round(gb) + " GB" : gb >= 0.95 ? +gb.toFixed(1) + " GB" : Math.max(1, +(gb * 1000).toPrecision(2)) + " MB";
+  }
+  // perDay: all the slots of a day outside the quiet hours. A provider never
+  // tested counts like the other one, or like a 1 Gbps line.
+  function perDay(s) {
+    var runs = 0, a = perRun("cloudflare"), b = perRun("iperf3"), guess = 2.5e9;
+    for (var min = 0; min < 1440; min += s.every) {
+      var h = Math.floor(min / 60), from = s.quietFrom, to = s.quietTo;
+      if (!s.quietOn || from === to || !(from < to ? h >= from && h < to : h >= from || h < to)) runs++;
+    }
+    var known = s.provider === "both" ? a || b : s.provider === "iperf3" ? b : a;
+    var one = !known ? guess * (s.provider === "both" ? 2 : 1) : s.provider === "both" ? (a || b) + (b || a) : known;
+    return "Up to " + size(one * Math.max(1, runs)) + " a day" + (known ? "" : " at 1 Gbps");
+  }
+
   // Theme: follow FygoOS (same origin through the gateway), else the browser.
   function applyTheme() {
     var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -377,7 +399,7 @@
       (running
         ? '<button type="button" class="btn primary" data-action="stop" style="min-width:120px"' + dis(edit) + ">Stop</button>"
         : '<button type="button" class="btn primary" data-action="start" style="min-width:120px"' + dis(edit) + ">Start</button>") +
-      "</div>";
+      '<div class="usage">Uses your full line for about 20 s. ' + (perRun(p) ? "About " + size(perRun(p)) + " per run." : "About 2.5 GB at 1 Gbps.") + "</div></div>";
 
     var gauge = '<div class="gauge"><svg width="300" height="262" viewBox="0 0 300 262" role="img" aria-label="' +
       esc(name + " " + big + " Mbps") + '"><path d="' + ARC + '" fill="none" stroke="var(--track)" stroke-width="16" stroke-linecap="round"></path>' +
@@ -520,6 +542,7 @@
         esc(ui.schedServer === null ? c.iperfServer : ui.schedServer) + '"' + dis(edit) + '><datalist id="presets">' + state.iperfPresets.map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist></div>" +
       '<div class="row"><span class="k">Quiet hours</span>' + sw("quiet", s.quietOn, "Quiet hours", edit) + hourSelect("quietfrom", s.quietFrom) +
         '<span class="muted">–</span>' + hourSelect("quietto", s.quietTo) + "</div>" +
+      '<div class="row"><span class="k">Data</span><span class="num">' + perDay(s) + "</span></div>" +
       '<div class="row"><span class="k">Keep</span>' + keep + "</div></section>";
     var next = state.nextRun ? new Date(state.nextRun) : null;
     var nextCard = '<section class="card next"><div class="lbl">Next run</div><div style="display:flex;align-items:baseline;gap:10px;margin-top:4px">' +
