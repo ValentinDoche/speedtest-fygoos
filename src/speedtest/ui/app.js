@@ -58,18 +58,18 @@
   }
   function mbps(bps) {
     var v = bps / 1e6;
-    return v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+    return v >= 10 ? v.toFixed(1) : v.toFixed(2);
   }
+  function mean(bps) { return bps >= 100e6 ? (bps / 1e6).toFixed(0) : mbps(bps); }
   function ms(v) { return v >= 10 ? v.toFixed(0) : v.toFixed(1); }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function hhmm(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function day(d) { return MONTHS[d.getMonth()] + " " + d.getDate(); }
-  function when(iso) {
-    var d = new Date(iso), now = new Date();
-    if (d.toDateString() === now.toDateString()) return "Today " + hhmm(d);
-    return day(d) + " " + hhmm(d);
-  }
+  function date(iso) { var d = new Date(iso); return day(d) + " · " + hhmm(d); }
+  function isToday(iso) { return new Date(iso).toDateString() === new Date().toDateString(); }
+  function when(iso) { return isToday(iso) ? "Today " + hhmm(new Date(iso)) : date(iso); }
+  function short(iso) { return isToday(iso) ? hhmm(new Date(iso)) : date(iso); }
   function inMin(iso) {
     var m = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
     if (m < 1) return "now";
@@ -372,8 +372,8 @@
     var status;
     if (running) status = phase.charAt(0).toUpperCase() + phase.slice(1) + " · " + Math.floor(live.elapsed) + " s";
     else if (stopped) status = "Stopped · not saved";
-    else if (shown && shown.error) status = '<span class="bad">Failed · ' + hhmm(new Date(shown.time)) + "</span>";
-    else if (shown) status = "Done · " + when(shown.time);
+    else if (shown && shown.error) status = '<span class="bad">Failed · ' + short(shown.time) + "</span>";
+    else if (shown) status = "Done · " + short(shown.time);
     else status = "Ready";
 
     var note = running ? series(live) : "";
@@ -421,7 +421,8 @@
         '<div class="lbl">' + label + '</div><div><span class="v num' + (has ? "" : " wait") + '">' + (has ? v : "—") +
         '</span><span class="u">' + unit + "</span></div></div></section>";
     }
-    var d = shown || {};
+    var d = shown || {}, site = (running ? live.server : d.server) || "";
+    if (site && p === "cloudflare") site = "Cloudflare · " + site;
     var downV = d.down ? mbps(d.down) : null, upV = d.up ? mbps(d.up) : null;
     if (running && phase === "download" && live.rate) downV = mbps(live.rate);
     if (running && phase === "upload" && live.rate) upV = mbps(live.rate);
@@ -432,8 +433,8 @@
       (d.ping ? ms(d.jitter) : "—") + '</span><span class="u">ms</span></div></div></section>' +
       '<section class="card isp"><div><span class="muted">ISP</span><b title="' + esc(d.isp) + '">' + esc(d.isp || "—") +
       '</b></div><div><span class="muted">Public IP</span><b class="num" title="' + esc(d.ip) + '">' + esc(d.ip || "—") +
-      '</b></div><div style="min-width:0"><span class="muted">Server</span><b title="' + esc(d.server) + '">' +
-      esc((running ? live.server : d.server) || "—") + "</b></div></section></div>";
+      '</b></div><div style="min-width:0"><span class="muted">Server</span><b title="' + esc(site) + '">' +
+      esc(site || "—") + "</b></div></section></div>";
 
     return top("Speed test") + content('<div class="test"><section class="card gaugecard">' +
       '<div class="steps">' + steps + '<div class="grow"></div><span class="num small muted">' + status + "</span></div>" + note +
@@ -452,8 +453,8 @@
         '</span><span class="u">' + unit + "</span></div></section>";
     }
     var kpis = '<div class="kpis">' +
-      kpi("Avg down", ok.length ? mbps(avg(function (r) { return r.down; })) : "—", "Mbps") +
-      kpi("Avg up", ok.length ? mbps(avg(function (r) { return r.up; })) : "—", "Mbps") +
+      kpi("Avg down", ok.length ? mean(avg(function (r) { return r.down; })) : "—", "Mbps") +
+      kpi("Avg up", ok.length ? mean(avg(function (r) { return r.up; })) : "—", "Mbps") +
       kpi("Avg ping", ok.length ? ms(avg(function (r) { return r.ping; })) : "—", "ms") +
       kpi("Tests", ui.history ? list.length : "—", "") + "</div>";
     var chart = '<section class="card chartcard"><div class="legend"><span><i></i>Download</span><span><i class="up"></i>Upload</span>' +
@@ -462,7 +463,7 @@
     var low = slow();
     var rows = list.slice().reverse().map(function (r) {
       var fail = !!r.error;
-      return '<tr data-key="' + esc(r.id) + '"><td class="num">' + esc(when(r.time)) + "</td><td>" + esc(NAMES[r.provider] || r.provider) + '</td><td class="srv" title="' +
+      return '<tr data-key="' + esc(r.id) + '"><td class="num">' + esc(date(r.time)) + "</td><td>" + esc(NAMES[r.provider] || r.provider) + '</td><td class="srv" title="' +
         esc(r.server) + '">' + esc(r.server || "—") + "</td>" +
         (fail
           ? '<td class="r bad" title="' + esc(failure(r).text) + '"><b>Failed</b></td><td class="r muted">—</td><td class="r muted">—</td>'
