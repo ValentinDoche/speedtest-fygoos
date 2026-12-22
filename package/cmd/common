@@ -20,12 +20,13 @@ server_pid() {
   pid="$(head -n 1 "${PID_FILE}" 2>/dev/null | tr -d '[:space:]')"
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
   case "$(readlink -f "/proc/${pid}/exe" 2>/dev/null)" in
-    "${TRIM_APPDEST}"/bin/speedtest-*) echo "$pid" ;;
+    "$(readlink -f "${TRIM_APPDEST}")"/bin/speedtest-*) echo "$pid" ;;
     *) return 1 ;;
   esac
 }
 
-# The Speedtest shared folder (settings and history), else TRIM_PKGVAR.
+# The Speedtest shared folder (settings and history), else TRIM_PKGVAR with a
+# warning: the history then looks empty until the folder is back.
 data_dir() {
   local d shares=()
   IFS=: read -ra shares <<< "${TRIM_DATA_SHARE_PATHS:-}"
@@ -33,6 +34,7 @@ data_dir() {
     "/var/apps/${TRIM_APPNAME:-speedtest}/shares/Speedtest" "/var/apps/${TRIM_APPNAME:-speedtest}/share/Speedtest"; do
     case "$d" in */Speedtest) [ -d "$d" ] && { echo "$d"; return; } ;; esac
   done
+  echo "Speedtest shared folder not found, using the app folder: ${TRIM_PKGVAR}" >&2
   echo "${TRIM_PKGVAR}"
 }
 

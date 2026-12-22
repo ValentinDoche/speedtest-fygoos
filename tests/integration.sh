@@ -1,12 +1,13 @@
 #!/bin/bash
 # Integration test: install and run the built package the way FygoOS does,
-# then check the socket, the localhost port, External access and the desktop
-# entry. Used by the release workflow; also runs in WSL.
+# then check the socket, the localhost port, External access, the desktop
+# entry, an upgrade, data of an old version, a stale socket and the uninstall.
+# Used by the test and release workflows; also runs in WSL.
 #   tests/integration.sh [package.fpk]
 set -u
 APP=speedtest PREFIX=/app/speedtest PORT=19798 SHARE=Speedtest OK="200"
 PKG="${1:-dist/speedtest.fpk}"
-W="$(mktemp -d)"
+W="$(mktemp -d)" && [ -d "$W" ] || exit 1
 fails=0
 
 check() { # name, expected (regex), actual
@@ -15,7 +16,11 @@ check() { # name, expected (regex), actual
 code() { curl -s -m 5 -o /dev/null -w '%{http_code}' "$@"; }
 sock() { code --unix-socket "$W/app/app.sock" "$@"; }
 dump() { echo "--- error file"; cat "$W/err" 2>/dev/null; echo "--- logs"; tail -n 30 "$W"/var/*.log "$W"/var/*.out 2>/dev/null; }
-cleanup() { bash "$W/pkg/cmd/main" stop >/dev/null 2>&1; rm -rf "$W"; }
+cleanup() {
+  [ -z "${other:-}" ] || kill "$other" 2>/dev/null
+  bash "$W/pkg/cmd/main" stop >/dev/null 2>&1
+  rm -rf "$W"
+}
 trap cleanup EXIT
 
 mkdir -p "$W/pkg" "$W/app" "$W/var"
@@ -67,8 +72,112 @@ check "change from the window" 200 "$(post "http://x$PREFIX/api/settings" '{"met
 check "metrics on" 200 "$(code "http://127.0.0.1:$PORT/metrics")"
 check "settings in the shared folder" yes "$([ -f "$W/share/$SHARE/config.json" ] && echo yes || echo no)"
 
+# Same request with a header FygoOS adds: absent is allowed, "false" is not.
+check "change by a non-admin refused" 403 "$(post "http://x$PREFIX/api/settings" '{"metricsOn":true}' -H 'X-Trim-Isadmin: false' --unix-socket "$W/app/app.sock")"
+
+# The security headers are on every response, not only on the page.
+headers() { curl -s -m 5 -o /dev/null -D - "$@" | tr -d '\r'; }
+for path in "$PREFIX" "$PREFIX/" "$PREFIX/api/state" "$PREFIX/api/export.csv" "$PREFIX/app.js" "$PREFIX/missing" /metrics; do
+  check "CSP with frame-ancestors on $path" 1 "$(headers "http://127.0.0.1:$PORT$path" | grep -i '^content-security-policy:' | grep -c "frame-ancestors 'self'")"
+  check "nosniff on $path" 1 "$(headers "http://127.0.0.1:$PORT$path" | grep -ci '^x-content-type-options: nosniff$')"
+done
+
+# A port held by another program, here a second copy of the server.
+BUSY=$((PORT + 1))
+case "$(uname -m)" in aarch64|arm64) bin="$W/app/bin/speedtest-arm64" ;; *) bin="$W/app/bin/speedtest-amd64" ;; esac
+printf 'port_access=false\nport=%s\n' "$BUSY" > "$W/other-settings"
+"$bin" -socket "$W/other.sock" -settings "$W/other-settings" -data "$W/other" >/dev/null 2>&1 &
+other=$!
+sleep 2
+check "the other program answers" "$OK" "$(code "http://127.0.0.1:$BUSY$PREFIX/")"
+rm -f "$W/err"
+check "port in use refused" 1 "$(wizard_port=$BUSY wizard_port_access=false cmd config_callback)"
+check "port in use: message" 1 "$(grep -c "^Port $BUSY is already used" "$W/err")"
+check "port in use: settings unchanged" "port=$PORT" "$(grep '^port=' "$W/var/settings")"
+kill "$other" && wait "$other" 2>/dev/null
+other=""
+
+# Upgrade: the new package brings the default desktop entry.
+check "tab chosen before the upgrade" 0 "$(wizard_port=$PORT wizard_port_access=true wizard_open_mode=tab cmd config_callback)"
+tar -xzf "$W/pkg/app.tgz" -C "$W/app"
+check "entry of the new package is a window" 1 "$(grep -c '"type": "iframe"' "$W/app/ui/config")"
+check upgrade_callback 0 "$(cmd upgrade_callback)"
+check "upgrade keeps the browser tab" 1 "$(grep -c '"type": "url"' "$W/app/ui/config")"
+check "upgrade keeps the port" 1 "$(grep -c "\"port\": \"$PORT\"" "$W/app/ui/config")"
+
 check stop 0 "$(cmd main stop)"
 check "status after stop" 3 "$(cmd main status)"
 check "socket removed" no "$([ -e "$W/app/app.sock" ] && echo yes || echo no)"
+
+# Data written by 1.0.0-2 is still read. The runs are far in the past, kept forever.
+cat > "$W/share/$SHARE/config.json" <<'JSON'
+{
+  "provider": "iperf3",
+  "iperfServer": "192.0.2.10:5201-5209",
+  "schedule": {
+    "on": false,
+    "every": 720,
+    "provider": "both",
+    "quietOn": true,
+    "quietFrom": 2,
+    "quietTo": 6
+  },
+  "metrics": {
+    "on": true,
+    "token": "0123456789abcdef"
+  },
+  "keepDays": 0
+}
+JSON
+cat > "$W/share/$SHARE/results.jsonl" <<'JSON'
+{"id":1766250120000,"time":"2025-12-20T18:02:00+01:00","provider":"cloudflare","server":"Paris (CDG)","isp":"Example ISP","ip":"192.0.2.1","down":938200000,"up":612500000,"ping":4.2,"jitter":0.6,"trigger":"manual"}
+{"id":1766253720000,"time":"2025-12-20T19:02:00+01:00","provider":"iperf3","server":"192.0.2.10:5201","down":0,"up":0,"ping":0,"jitter":0,"trigger":"auto","error":"download: dial tcp 192.0.2.10:5201: connect: connection refused"}
+JSON
+cp "$W/share/$SHARE/results.jsonl" "$W/results.before"
+check "restart with 1.0.0-2 data" 0 "$(cmd main start)"
+sleep 2
+get() { curl -s -m 5 --unix-socket "$W/app/app.sock" "http://x$PREFIX/$1"; }
+state="$(get api/state)"
+for value in '"iperfServer":"192.0.2.10:5201-5209"' '"every":720' '"provider":"both"' '"quietFrom":2' '"keepDays":0' '"token":"0123456789abcdef"'; do
+  check "1.0.0-2 setting $value" yes "$([[ "$state" == *"$value"* ]] && echo yes || echo no)"
+done
+check "no warning with 1.0.0-2 data" no "$([[ "$state" == *'"warnings"'* ]] && echo yes || echo no)"
+check "1.0.0-2 history: 2 tests" 2 "$(get 'api/history?days=0' | grep -o '"id":' | wc -l)"
+check "1.0.0-2 history: file unchanged" yes "$(cmp -s "$W/results.before" "$W/share/$SHARE/results.jsonl" && echo yes || echo no)"
+check "metrics without the token refused" 401 "$(code "http://127.0.0.1:$PORT/metrics")"
+check "metrics with the 1.0.0-2 token" 200 "$(code -H 'Authorization: Bearer 0123456789abcdef' "http://127.0.0.1:$PORT/metrics")"
+
+# A killed server leaves its socket: it must neither block a start nor look
+# like a started server.
+kill_server() { kill -KILL "$(cat "$W/var/server.pid")"; sleep 1; }
+kill_server
+check "stale socket present" yes "$([ -S "$W/app/app.sock" ] && echo yes || echo no)"
+check "status with a stale socket" 3 "$(cmd main status)"
+check "start with a stale socket" 0 "$(cmd main start)"
+check "socket answers again" "$OK" "$(sock "http://x$PREFIX/")"
+kill_server
+mv "$bin" "$W/server" && printf '#!/bin/sh\nexit 1\n' > "$bin" && chmod +x "$bin"
+check "stale socket, server that exits: start fails" 1 "$(cmd main start)"
+mv -f "$W/server" "$bin"
+
+# Without the shared folder the data goes to the app folder, with a warning.
+r="$(TRIM_DATA_SHARE_PATHS="$W/missing/$SHARE" bash "$W/pkg/cmd/main" start 2>"$W/stderr" >/dev/null; echo $?)"
+check "start without the shared folder" 0 "$r"
+check "shared folder missing: message" 1 "$(grep -c 'shared folder not found' "$W/stderr")"
+sleep 2
+check "shared folder missing: warning in the app" yes "$([[ "$(get api/state)" == *'"data_fallback"'* ]] && echo yes || echo no)"
+check "stop again" 0 "$(cmd main stop)"
+
+# Uninstall. This folder is not in a FygoOS volume, so even "Delete it" must
+# refuse to touch it.
+uninstall() { wizard_delete_data="$1" bash "$W/pkg/cmd/uninstall_callback" >/dev/null 2>"$W/stderr"; echo $?; }
+echo mine > "$W/share/$SHARE/personal.txt"
+files() { (cd "$W" && find share var -type f | sort); }
+before="$(files)"
+check "uninstall, keep the data" 0 "$(uninstall false)"
+check "kept: nothing deleted" "" "$(diff <(echo "$before") <(files))"
+check "uninstall, delete the data" 0 "$(uninstall true)"
+check "folder outside a volume refused" 2 "$(grep -c '^Unexpected data folder, nothing deleted' "$W/stderr")"
+check "refused: nothing deleted" "" "$(diff <(echo "$before") <(files))"
 
 if [ "$fails" -eq 0 ]; then echo "All checks passed."; else echo "$fails check(s) failed."; exit 1; fi

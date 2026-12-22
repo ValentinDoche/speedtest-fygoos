@@ -27,7 +27,7 @@ Test your NAS's internet speed (download, upload, ping) from the FygoOS desktop,
 You need **FygoOS 1.2.1010 or later** (System Settings → Device Information shows your version).
 
 1. Download `speedtest.fpk` from the [latest release](../../releases/latest), or [build it](#build).
-2. In FygoOS, open **App Center → Manual install** and pick the file. The package is unsigned, so FygoOS shows a warning.
+2. In FygoOS, open **App Center → Manual install** and pick the file. The package is unsigned, so FygoOS shows a warning. From 1.1.0 on, you can check first that the file was built from this repository, with the [GitHub CLI](https://cli.github.com): `gh attestation verify speedtest.fpk --repo ValentinDoche/speedtest-fygoos`.
 3. Open **Speedtest** from the desktop and press **Start**.
 
 <table>
@@ -44,7 +44,7 @@ You need **FygoOS 1.2.1010 or later** (System Settings → Device Information sh
 ## Port and external access
 
 - The app listens on a port (default 9798): on the NAS only, or on your network with **External access** (app settings). The port serves the app and `/metrics`.
-- Tests and settings can only be changed from the FygoOS window, by an admin. Through the port, the app is view-only.
+- Tests and settings can only be changed from the FygoOS window, by an admin. Through the port, the app is view-only. So is the desktop icon when you set it to open a browser tab.
 - The FygoOS window shares the FygoOS origin; the port serves plain HTTP (use HTTPS through a reverse proxy beyond your network).
 - Settings and history are in the **Speedtest** shared folder (`config.json`, `results.jsonl`). The metrics token is stored there too.
 
@@ -74,17 +74,17 @@ With a token, add `authorization: { credentials: <token> }`. Metrics: `speedtest
 
 ## Updates
 
-New versions come as new packages. Settings and history are kept. When you uninstall, you choose whether to keep them or delete them.
+New versions come as new packages. Settings and history are kept. When you uninstall, you choose whether to keep them or delete them. Only the files of Speedtest are deleted: anything else you put in the **Speedtest** shared folder stays there.
 
 ## Build
 
-Requires Go and [fnpack](https://developer.fnnas.com).
+Requires Go 1.27 or later, Python 3.9 or later (`python3` or `python`) and [fnpack](https://developer.fnnas.com).
 
 ```bash
 FNPACK=/path/to/fnpack bash build.sh
 ```
 
-Output: `dist/speedtest.fpk`. `tests/integration.sh` installs and runs the x86 package the way FygoOS does. Live provider tests: `SPEEDTEST_LIVE=1 SPEEDTEST_IPERF=ping.online.net:5200-5209 go test -run Live -v ./speedtest` in `src`.
+Output: `dist/speedtest.fpk`. `tests/integration.sh` installs and runs the package the way FygoOS does, on Linux (x86-64 or ARM64) or in WSL. Live provider tests: `SPEEDTEST_LIVE=1 SPEEDTEST_IPERF=ping.online.net:5200-5209 go test -run Live -v ./speedtest` in `src`.
 
 ## How it works
 
