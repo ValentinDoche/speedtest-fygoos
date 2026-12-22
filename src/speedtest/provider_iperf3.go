@@ -86,8 +86,8 @@ func ParseServer(s string) (host string, ports []int, err error) {
 }
 
 // Run implements Provider: download (reverse mode), then upload. Ping is the
-// TCP connection time to the server, from the download test's connections
-// (no extra connections: public servers take one client at a time).
+// TCP connection time to the server, from the download test's data
+// connections (no extra connections: public servers take one client at a time).
 func (p *Iperf3Provider) Run(ctx context.Context, server string, report Report) (Result, error) {
 	host, ports, err := ParseServer(server)
 	if err != nil {
@@ -202,17 +202,13 @@ func readJSONMsg(r io.Reader, v any) error {
 // still in our socket buffers never reached it).
 func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 	rtts *[]time.Duration, started func(), live func(float64)) (float64, error) {
-	dial := func() (net.Conn, error) {
-		t := time.Now()
-		c, err := p.dial(ctx, addr)
-		if err == nil && rtts != nil {
-			*rtts = append(*rtts, time.Since(t))
-		}
-		return c, err
-	}
-	ctrl, err := dial()
+	// Not timed: it includes the DNS lookup.
+	ctrl, err := p.dial(ctx, addr)
 	if err != nil {
 		return 0, err
+	}
+	if rtts != nil {
+		*rtts = nil // forget those of a port that was busy
 	}
 	defer ctrl.Close()
 	// Closed, not given a deadline: the ones set below would replace it.
@@ -268,9 +264,13 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 			}
 		case iperfCreateStreams:
 			for i := 0; i < p.Streams; i++ {
-				c, err := dial()
+				t := time.Now()
+				c, err := p.dial(ctx, ctrl.RemoteAddr().String()) // no lookup, same machine
 				if err != nil {
 					return 0, err
+				}
+				if rtts != nil {
+					*rtts = append(*rtts, time.Since(t))
 				}
 				data = append(data, c)
 				if _, err := c.Write(cookie); err != nil {

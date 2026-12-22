@@ -238,3 +238,24 @@ func TestIperf3StopsWhileTheServerIsSilent(t *testing.T) {
 		t.Fatalf("stopped after %v", d)
 	}
 }
+
+func TestIperf3PingLeavesOutTheNameLookup(t *testing.T) {
+	f := startFakeIperf(t, &fakeIperf{})
+	const lookup = 400 * time.Millisecond
+	named := 0
+	p := shortIperf(t, dials{"iperf.test:5201": func(ctx context.Context) (net.Conn, error) {
+		named++
+		time.Sleep(lookup)
+		return to(f)(ctx)
+	}})
+	r, err := p.Run(context.Background(), "iperf.test", noReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Ping <= 0 || r.Ping >= float64(lookup.Milliseconds())/2 {
+		t.Errorf("ping = %v ms with a lookup of %v", r.Ping, lookup)
+	}
+	if named != 2 {
+		t.Errorf("%d connections by name, want one per direction", named)
+	}
+}
