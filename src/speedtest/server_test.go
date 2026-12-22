@@ -180,3 +180,23 @@ func TestTheStateWarnsWhenTheSharedFolderIsMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestTheLastRunsAreAutomaticAndManualNewestFirst(t *testing.T) {
+	m := newManager(t)
+	for i := range 10 {
+		trigger := Auto
+		if i%2 == 1 {
+			trigger = Manual
+		}
+		if err := m.store.Add(Result{ID: int64(i + 1), Time: time.Now(), Provider: Cloudflare, Trigger: trigger}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var v View
+	if err := json.Unmarshal(call(port(m), "GET", testPrefix+"/api/state", "").Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Recent) != 8 || v.Recent[0].ID != 10 || v.Recent[0].Trigger != Manual || v.Recent[1].Trigger != Auto {
+		t.Fatalf("recent = %+v", v.Recent)
+	}
+}

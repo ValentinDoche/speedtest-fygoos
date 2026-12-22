@@ -29,8 +29,8 @@ const EnvDataFallback = "SPEEDTEST_DATA_FALLBACK"
 // View is everything the UI shows, from GET api/state.
 type View struct {
 	Live         Live              `json:"live"`
-	Last         map[string]Result `json:"last"` // newest result per provider
-	Recent       []Result          `json:"recent"`
+	Last         map[string]Result `json:"last"`   // newest result per provider
+	Recent       []Result          `json:"recent"` // newest first, automatic and manual
 	Config       Config            `json:"config"`
 	NextRun      *time.Time        `json:"nextRun"`
 	Scrape       *Scrape           `json:"scrape"`
@@ -67,7 +67,7 @@ func (m *Manager) View(canEdit bool, settingsPath string) View {
 	}
 	m.mu.Unlock()
 	// After Live: a test shown as finished is in the history already.
-	v.Recent = m.store.Last(8, func(r Result) bool { return r.Trigger == Auto })
+	v.Recent = m.store.Last(8, func(Result) bool { return true })
 	for _, p := range []string{Cloudflare, Iperf3} {
 		if r := m.store.Last(1, func(r Result) bool { return r.Provider == p }); len(r) == 1 {
 			v.Last[p] = r[0]
