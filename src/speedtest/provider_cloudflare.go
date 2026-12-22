@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -23,6 +24,8 @@ type CloudflareProvider struct {
 	Streams  int           // parallel connections
 	Duration time.Duration // per direction
 	Pings    int
+
+	dial func(ctx context.Context, network, addr string) (net.Conn, error) // nil = the usual one
 }
 
 // NewCloudflare returns the provider with its usual settings.
@@ -47,6 +50,7 @@ func (e *httpError) Error() string { return "HTTP " + strconv.Itoa(e.status) }
 func (p *CloudflareProvider) client() *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         p.dial,
 		MaxIdleConnsPerHost: p.Streams,
 		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
 		TLSHandshakeTimeout: 10 * time.Second,

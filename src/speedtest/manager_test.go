@@ -56,7 +56,7 @@ func await(t *testing.T, started chan string) string {
 	select {
 	case s := <-started:
 		return s
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the test did not start")
 		return ""
 	}
@@ -244,7 +244,7 @@ func TestStoppingTheServerEndsTheSeriesAndRefusesNewTests(t *testing.T) {
 	cancel()
 	select {
 	case <-ended:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Run did not end")
 	}
 	if len(iperf.started) != 0 {

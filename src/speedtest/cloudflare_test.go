@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -56,38 +57,44 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// newFakeCloudflare starts f and returns a provider for it with short tests.
+// newFakeCloudflare starts f in memory and returns a provider for it with
+// short tests.
 func newFakeCloudflare(t *testing.T, f *fakeCloudflare) *CloudflareProvider {
 	t.Helper()
-	srv := httptest.NewServer(f)
-	t.Cleanup(srv.Close)
+	ln := memListen(t)
+	srv := &http.Server{Handler: f}
+	go srv.Serve(ln)                  //nolint:errcheck // until closed
+	t.Cleanup(func() { srv.Close() }) //nolint:errcheck
 	p := NewCloudflare()
-	p.Base, p.Streams, p.Duration, p.Pings = srv.URL, 3, 400*time.Millisecond, 3
+	p.dial = func(ctx context.Context, _, addr string) (net.Conn, error) { return memDial(ctx, addr) }
+	p.Base, p.Streams, p.Duration, p.Pings = "http://"+ln.addr.String(), 3, 400*time.Millisecond, 3
 	return p
 }
 
 func noReport(string, float64, Result) {}
 
 func TestCloudflareMeasuresPingDownloadAndUpload(t *testing.T) {
-	p := newFakeCloudflare(t, &fakeCloudflare{})
-	var phases []string
-	r, err := p.Run(context.Background(), "", func(phase string, _ float64, _ Result) {
-		if len(phases) == 0 || phases[len(phases)-1] != phase {
-			phases = append(phases, phase)
+	synctest.Test(t, func(t *testing.T) {
+		p := newFakeCloudflare(t, &fakeCloudflare{})
+		var phases []string
+		r, err := p.Run(context.Background(), "", func(phase string, _ float64, _ Result) {
+			if len(phases) == 0 || phases[len(phases)-1] != phase {
+				phases = append(phases, phase)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Ping != 4 || r.Jitter != 0.5 || !near(r.Down, 3*memBits) || !near(r.Up, 3*memBits) {
+			t.Errorf("result = %+v", r)
+		}
+		if r.Server != "Paris (CDG)" || r.ISP != "Example ISP" || r.IP != "192.0.2.7" {
+			t.Errorf("server, ISP, IP = %q %q %q", r.Server, r.ISP, r.IP)
+		}
+		if len(phases) != 3 || phases[0] != PhasePing || phases[1] != PhaseDownload || phases[2] != PhaseUpload {
+			t.Errorf("phases = %v", phases)
 		}
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.Ping != 4 || r.Jitter != 0.5 || r.Down <= 0 || r.Up <= 0 {
-		t.Errorf("result = %+v", r)
-	}
-	if r.Server != "Paris (CDG)" || r.ISP != "Example ISP" || r.IP != "192.0.2.7" {
-		t.Errorf("server, ISP, IP = %q %q %q", r.Server, r.ISP, r.IP)
-	}
-	if len(phases) != 3 || phases[0] != PhasePing || phases[1] != PhaseDownload || phases[2] != PhaseUpload {
-		t.Errorf("phases = %v", phases)
-	}
 }
 
 func refuse(w http.ResponseWriter) bool {
@@ -104,90 +111,102 @@ func wantHTTP429(t *testing.T, err error) {
 }
 
 func TestCloudflareFailsWhenEveryUploadIsRefused(t *testing.T) {
-	p := newFakeCloudflare(t, &fakeCloudflare{up: func(_ int, w http.ResponseWriter, _ *http.Request) bool { return refuse(w) }})
-	p.Duration = 2 * time.Second
-	r, err := p.Run(context.Background(), "", noReport)
-	wantHTTP429(t, err)
-	if r.Up != 0 || r.Down <= 0 {
-		t.Errorf("down %v up %v, want the download only", r.Down, r.Up)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		p := newFakeCloudflare(t, &fakeCloudflare{up: func(_ int, w http.ResponseWriter, _ *http.Request) bool { return refuse(w) }})
+		p.Duration = 2 * time.Second
+		r, err := p.Run(context.Background(), "", noReport)
+		wantHTTP429(t, err)
+		if r.Up != 0 || r.Down <= 0 {
+			t.Errorf("down %v up %v, want the download only", r.Down, r.Up)
+		}
+	})
 }
 
 func TestCloudflareUploadsRefusedAfterTheirBodyFailToo(t *testing.T) {
-	p := newFakeCloudflare(t, &fakeCloudflare{up: func(_ int, w http.ResponseWriter, r *http.Request) bool {
-		io.Copy(io.Discard, r.Body) //nolint:errcheck
-		return refuse(w)
-	}})
-	p.Duration = 30 * time.Second // ends at the third refusal
-	c := p.client()
-	defer c.CloseIdleConnections()
-	bps, err := p.direction(context.Background(), c, p.upload, nil)
-	wantHTTP429(t, err)
-	if bps != 0 {
-		t.Errorf("rate = %v", bps)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		p := newFakeCloudflare(t, &fakeCloudflare{up: func(_ int, w http.ResponseWriter, r *http.Request) bool {
+			io.Copy(io.Discard, r.Body) //nolint:errcheck
+			return refuse(w)
+		}})
+		p.Duration = 30 * time.Second // ends at the third refusal
+		c := p.client()
+		defer c.CloseIdleConnections()
+		bps, err := p.direction(context.Background(), c, p.upload, nil)
+		wantHTTP429(t, err)
+		if bps != 0 {
+			t.Errorf("rate = %v", bps)
+		}
+	})
 }
 
 func TestCloudflareStopsADirectionAtTheThirdRefusal(t *testing.T) {
-	f := &fakeCloudflare{}
-	f.down = func(n int, w http.ResponseWriter, _ *http.Request) bool { return n > 3 && refuse(w) }
-	p := newFakeCloudflare(t, f)
-	p.Duration = 20 * time.Second
-	start := time.Now()
-	r, err := p.Run(context.Background(), "", noReport)
-	wantHTTP429(t, err)
-	if d := time.Since(start); d > 10*time.Second {
-		t.Errorf("stopped after %v", d)
-	}
-	if r.Down != 0 || f.ups.Load() != 0 {
-		t.Errorf("down %v, %d uploads, want neither", r.Down, f.ups.Load())
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeCloudflare{}
+		f.down = func(n int, w http.ResponseWriter, _ *http.Request) bool { return n > 3 && refuse(w) }
+		p := newFakeCloudflare(t, f)
+		p.Duration = time.Minute // the first three downloads take 25 s
+		start := time.Now()
+		r, err := p.Run(context.Background(), "", noReport)
+		wantHTTP429(t, err)
+		if d := time.Since(start); d > 30*time.Second {
+			t.Errorf("stopped after %v", d)
+		}
+		if r.Down != 0 || f.ups.Load() != 0 {
+			t.Errorf("down %v, %d uploads, want neither", r.Down, f.ups.Load())
+		}
+	})
 }
 
 func TestCloudflareKeepsATestWithTwoRefusals(t *testing.T) {
-	f := &fakeCloudflare{}
-	f.down = func(n int, w http.ResponseWriter, _ *http.Request) bool { return n <= 2 && refuse(w) }
-	f.up = func(n int, w http.ResponseWriter, _ *http.Request) bool { return n <= 2 && refuse(w) }
-	p := newFakeCloudflare(t, f)
-	p.Duration = 1500 * time.Millisecond // refused connections wait 500 ms
-	r, err := p.Run(context.Background(), "", noReport)
-	if err != nil || r.Down <= 0 || r.Up <= 0 {
-		t.Fatalf("result = %+v, %v", r, err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeCloudflare{}
+		f.down = func(n int, w http.ResponseWriter, _ *http.Request) bool { return n <= 2 && refuse(w) }
+		f.up = func(n int, w http.ResponseWriter, _ *http.Request) bool { return n <= 2 && refuse(w) }
+		p := newFakeCloudflare(t, f)
+		p.Duration = 1500 * time.Millisecond // refused connections wait 500 ms
+		r, err := p.Run(context.Background(), "", noReport)
+		if err != nil || r.Down <= 0 || r.Up <= 0 {
+			t.Fatalf("result = %+v, %v", r, err)
+		}
+	})
 }
 
 func TestCloudflareCountsUploadsThatDoNotFinishOnASlowLine(t *testing.T) {
-	f := &fakeCloudflare{}
-	var finished atomic.Int64
-	f.up = func(_ int, _ http.ResponseWriter, r *http.Request) bool {
-		buf := make([]byte, 16<<10)
-		for {
-			if _, err := r.Body.Read(buf); err == io.EOF {
-				finished.Add(1)
-				return true
-			} else if err != nil {
-				return true
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeCloudflare{}
+		var finished atomic.Int64
+		f.up = func(_ int, _ http.ResponseWriter, r *http.Request) bool {
+			buf := make([]byte, 16<<10)
+			for {
+				if _, err := r.Body.Read(buf); err == io.EOF {
+					finished.Add(1)
+					return true
+				} else if err != nil {
+					return true
+				}
+				time.Sleep(20 * time.Millisecond)
 			}
-			time.Sleep(20 * time.Millisecond)
 		}
-	}
-	r, err := newFakeCloudflare(t, f).Run(context.Background(), "", noReport)
-	if err != nil || r.Up <= 0 {
-		t.Fatalf("result = %+v, %v", r, err)
-	}
-	if finished.Load() != 0 {
-		t.Fatalf("%d uploads finished, the line is not slow", finished.Load())
-	}
+		r, err := newFakeCloudflare(t, f).Run(context.Background(), "", noReport)
+		if err != nil || r.Up <= 0 {
+			t.Fatalf("result = %+v, %v", r, err)
+		}
+		if finished.Load() != 0 {
+			t.Fatalf("%d uploads finished, the line is not slow", finished.Load())
+		}
+	})
 }
 
 func TestCloudflareReportsWhyNothingWasTransferred(t *testing.T) {
-	p := newFakeCloudflare(t, &fakeCloudflare{down: func(int, http.ResponseWriter, *http.Request) bool {
-		panic(http.ErrAbortHandler) // cuts the connection
-	}})
-	_, err := p.Run(context.Background(), "", noReport)
-	if err == nil || errors.Is(err, ErrNoData) {
-		t.Fatalf("error = %v, want the network error", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		p := newFakeCloudflare(t, &fakeCloudflare{down: func(int, http.ResponseWriter, *http.Request) bool {
+			panic(http.ErrAbortHandler) // cuts the connection
+		}})
+		_, err := p.Run(context.Background(), "", noReport)
+		if err == nil || errors.Is(err, ErrNoData) {
+			t.Fatalf("error = %v, want the network error", err)
+		}
+	})
 }
 
 func TestRefusedBytesAreTakenBackFromTheCount(t *testing.T) {
@@ -211,22 +230,24 @@ func TestRefusedBytesAreTakenBackFromTheCount(t *testing.T) {
 }
 
 func TestTheRateLeavesOutBytesTakenBackAfterTheWarmPeriod(t *testing.T) {
-	var c counter
-	d := 1600 * time.Millisecond
-	bps := measure(context.Background(), d, 250*time.Millisecond, &c, func(r float64) {
-		if r < 0 {
-			t.Errorf("live rate %v", r)
+	synctest.Test(t, func(t *testing.T) {
+		var c counter
+		d := 1600 * time.Millisecond
+		bps := measure(context.Background(), d, 250*time.Millisecond, &c, func(r float64) {
+			if r < 0 {
+				t.Errorf("live rate %v", r)
+			}
+		}, func(ctx context.Context) {
+			c.n.Add(1_000_000) // refused later
+			time.Sleep(700 * time.Millisecond)
+			c.takeBack(1_000_000)
+			c.n.Add(200_000)
+			<-ctx.Done()
+		})
+		if want := 200_000 * 8 / d.Seconds(); bps != want {
+			t.Fatalf("rate = %v, want %v", bps, want)
 		}
-	}, func(ctx context.Context) {
-		c.n.Add(1_000_000) // refused later
-		time.Sleep(700 * time.Millisecond)
-		c.takeBack(1_000_000)
-		c.n.Add(200_000)
-		<-ctx.Done()
 	})
-	if want := 200_000 * 8 / d.Seconds(); bps < want*0.8 || bps > want*1.01 {
-		t.Fatalf("rate = %v, want about %v", bps, want)
-	}
 }
 
 // stopIn runs p and cancels it at the first live rate (for a ping: at once)
@@ -245,15 +266,17 @@ func stopIn(t *testing.T, p Provider, server, phase string) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("stopped in %s: error = %v, want context.Canceled", phase, err)
 	}
-	if d := time.Since(stopped); d > 3*time.Second {
+	if d := time.Since(stopped); d > time.Second {
 		t.Errorf("stopped in %s: took %v", phase, d)
 	}
 }
 
 func TestCloudflareStoppedInAnyPhaseIsCanceled(t *testing.T) {
-	for _, phase := range []string{PhasePing, PhaseDownload, PhaseUpload} {
-		p := newFakeCloudflare(t, &fakeCloudflare{})
-		p.Duration = time.Second
-		stopIn(t, p, "", phase)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		for _, phase := range []string{PhasePing, PhaseDownload, PhaseUpload} {
+			p := newFakeCloudflare(t, &fakeCloudflare{})
+			p.Duration = time.Second
+			stopIn(t, p, "", phase)
+		}
+	})
 }

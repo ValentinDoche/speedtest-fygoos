@@ -11,6 +11,7 @@ import (
 	"os"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -95,57 +96,62 @@ func wantFailure(t *testing.T, err error, code, phase string) {
 }
 
 func TestCloudflareFailuresSayWhyAndWhere(t *testing.T) {
-	no := func(_ int, w http.ResponseWriter, _ *http.Request) bool { return refuse(w) }
-	for _, c := range []struct {
-		f     *fakeCloudflare
-		phase string
-	}{
-		{&fakeCloudflare{pingStatus: http.StatusTooManyRequests}, PhasePing},
-		{&fakeCloudflare{down: no}, PhaseDownload},
-		{&fakeCloudflare{up: no}, PhaseUpload},
-	} {
-		p := newFakeCloudflare(t, c.f)
-		p.Duration = 2 * time.Second // time for three refusals on a loaded machine
-		_, err := p.Run(context.Background(), "", noReport)
-		wantFailure(t, err, CodeHTTPRefused, c.phase)
-		if want := c.phase + ": HTTP 429"; err.Error() != want {
-			t.Errorf("error = %q, want %q", err, want)
+	synctest.Test(t, func(t *testing.T) {
+		no := func(_ int, w http.ResponseWriter, _ *http.Request) bool { return refuse(w) }
+		for _, c := range []struct {
+			f     *fakeCloudflare
+			phase string
+		}{
+			{&fakeCloudflare{pingStatus: http.StatusTooManyRequests}, PhasePing},
+			{&fakeCloudflare{down: no}, PhaseDownload},
+			{&fakeCloudflare{up: no}, PhaseUpload},
+		} {
+			p := newFakeCloudflare(t, c.f)
+			p.Duration = 2 * time.Second // a refused connection waits 500 ms
+			_, err := p.Run(context.Background(), "", noReport)
+			wantFailure(t, err, CodeHTTPRefused, c.phase)
+			if want := c.phase + ": HTTP 429"; err.Error() != want {
+				t.Errorf("error = %q, want %q", err, want)
+			}
 		}
-	}
+	})
 }
 
 func TestCloudflareOutOfReachIsANetworkProblem(t *testing.T) {
-	p := newFakeCloudflare(t, &fakeCloudflare{})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.Base = "http://" + ln.Addr().String()
-	ln.Close()
-	_, err = p.Run(context.Background(), "", noReport)
-	wantFailure(t, err, CodeNoNetwork, PhasePing)
+	synctest.Test(t, func(t *testing.T) {
+		p := newFakeCloudflare(t, &fakeCloudflare{})
+		p.Base = "http://" + memHost + ":65000" // nothing listens there
+		_, err := p.Run(context.Background(), "", noReport)
+		wantFailure(t, err, CodeNoNetwork, PhasePing)
+	})
 }
 
 func TestIperf3FailuresSayWhyAndWhere(t *testing.T) {
 	fail := func(err error) func(context.Context) (net.Conn, error) {
 		return func(context.Context) (net.Conn, error) { return nil, &net.OpError{Op: "dial", Net: "tcp", Err: err} }
 	}
-	fake := func(f *fakeIperf) func(context.Context) (net.Conn, error) { return to(startFakeIperf(t, f)) }
 	for name, c := range map[string]struct {
 		dial        func(context.Context) (net.Conn, error)
+		fake        *fakeIperf // instead of dial
 		code, phase string
 	}{
-		"refused":           {refused, CodeRefused, PhasePing},
-		"unknown name":      {fail(&net.DNSError{Err: "no such host", IsNotFound: true}), CodeHostNotFound, PhasePing},
-		"no route":          {fail(os.NewSyscallError("connect", syscall.ENETUNREACH)), CodeNoNetwork, PhasePing},
-		"no answer":         {fail(os.ErrDeadlineExceeded), CodeTimeout, PhasePing},
-		"busy":              {fake(&fakeIperf{denied: true}), CodeServerBusy, PhasePing},
-		"hangs up at first": {fake(&fakeIperf{quitAt: iperfParamExchange}), CodeBadServer, PhasePing},
-		"hangs up later":    {fake(&fakeIperf{quitAt: iperfExchangeResults}), CodeBadServer, PhaseDownload},
+		"refused":           {refused, nil, CodeRefused, PhasePing},
+		"unknown name":      {fail(&net.DNSError{Err: "no such host", IsNotFound: true}), nil, CodeHostNotFound, PhasePing},
+		"no route":          {fail(os.NewSyscallError("connect", syscall.ENETUNREACH)), nil, CodeNoNetwork, PhasePing},
+		"no answer":         {fail(os.ErrDeadlineExceeded), nil, CodeTimeout, PhasePing},
+		"busy":              {nil, &fakeIperf{denied: true}, CodeServerBusy, PhasePing},
+		"hangs up at first": {nil, &fakeIperf{quitAt: iperfParamExchange}, CodeBadServer, PhasePing},
+		"hangs up later":    {nil, &fakeIperf{quitAt: iperfExchangeResults}, CodeBadServer, PhaseDownload},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := shortIperf(t, dials{"iperf.test:5201": c.dial}).Run(context.Background(), "iperf.test", noReport)
-			wantFailure(t, err, c.code, c.phase)
+			synctest.Test(t, func(t *testing.T) {
+				dial := c.dial
+				if c.fake != nil {
+					dial = to(startFakeIperf(t, c.fake))
+				}
+				_, err := shortIperf(t, dials{"iperf.test:5201": dial}).Run(context.Background(), "iperf.test", noReport)
+				wantFailure(t, err, c.code, c.phase)
+			})
 		})
 	}
 	_, err := NewIperf3().Run(context.Background(), "a b", noReport)
@@ -153,16 +159,18 @@ func TestIperf3FailuresSayWhyAndWhere(t *testing.T) {
 }
 
 func TestIperf3FailureOfTheSecondTestIsInTheUploadPhase(t *testing.T) {
-	f, n := startFakeIperf(t, &fakeIperf{}), 0
-	p := shortIperf(t, dials{"iperf.test:5201": func(ctx context.Context) (net.Conn, error) {
-		if n++; n > 1 {
-			return refused(ctx)
+	synctest.Test(t, func(t *testing.T) {
+		f, n := startFakeIperf(t, &fakeIperf{}), 0
+		p := shortIperf(t, dials{"iperf.test:5201": func(ctx context.Context) (net.Conn, error) {
+			if n++; n > 1 {
+				return refused(ctx)
+			}
+			return to(f)(ctx)
+		}})
+		r, err := p.Run(context.Background(), "iperf.test", noReport)
+		wantFailure(t, err, CodeRefused, PhaseUpload)
+		if r.Ping <= 0 || r.Down <= 0 {
+			t.Errorf("ping %v down %v, want them kept", r.Ping, r.Down)
 		}
-		return to(f)(ctx)
-	}})
-	r, err := p.Run(context.Background(), "iperf.test", noReport)
-	wantFailure(t, err, CodeRefused, PhaseUpload)
-	if r.Ping <= 0 || r.Down <= 0 {
-		t.Errorf("ping %v down %v, want them kept", r.Ping, r.Down)
-	}
+	})
 }

@@ -3,6 +3,7 @@ package speedtest
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 	_ "time/tzdata" // Europe/Paris on every machine
 )
@@ -110,32 +111,34 @@ func TestEveryScheduleHasANextRunOutsideTheQuietHours(t *testing.T) {
 }
 
 func TestASlotIsNotRunTwiceWhenTheClockIsSetBackALittle(t *testing.T) {
-	// The clock reads 50 ms before the slot, then stays there: the timer
-	// fires, the test ends at once and the slot still looks ahead.
-	slot := time.Date(2026, 12, 20, 18, 0, 0, 0, time.Local)
-	m, err := New(Options{DataDir: t.TempDir(), Now: func() time.Time { return slot.Add(-50 * time.Millisecond) },
-		Providers: map[string]Provider{Cloudflare: fake{}, Iperf3: fake{}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Update(func(c *Config) { c.Schedule.On = true }); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go m.Run(ctx)
-	for deadline := time.Now().Add(10 * time.Second); len(m.History(0)) == 0; time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("no automatic run")
+	synctest.Test(t, func(t *testing.T) {
+		// The clock reads 50 ms before the slot, then stays there: the timer
+		// fires, the test ends at once and the slot still looks ahead.
+		slot := time.Date(2026, 12, 20, 18, 0, 0, 0, time.Local)
+		m, err := New(Options{DataDir: t.TempDir(), Now: func() time.Time { return slot.Add(-50 * time.Millisecond) },
+			Providers: map[string]Provider{Cloudflare: fake{}, Iperf3: fake{}}})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	time.Sleep(300 * time.Millisecond)
-	cancel()
-	h := m.History(0)
-	if len(h) != 1 || h[0].Trigger != Auto {
-		t.Fatalf("history = %+v, want one automatic run", h)
-	}
-	if next := m.NextRunTime(); !next.Equal(slot.Add(6 * time.Hour)) {
-		t.Errorf("next run = %v", next)
-	}
+		if err := m.Update(func(c *Config) { c.Schedule.On = true }); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go m.Run(ctx)
+		for deadline := time.Now().Add(10 * time.Second); len(m.History(0)) == 0; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("no automatic run")
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+		cancel()
+		h := m.History(0)
+		if len(h) != 1 || h[0].Trigger != Auto {
+			t.Fatalf("history = %+v, want one automatic run", h)
+		}
+		if next := m.NextRunTime(); !next.Equal(slot.Add(6 * time.Hour)) {
+			t.Errorf("next run = %v", next)
+		}
+	})
 }
