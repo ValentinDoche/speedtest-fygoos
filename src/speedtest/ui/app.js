@@ -32,6 +32,7 @@
     config_reset: "Settings were unreadable and have been reset. A copy was kept as config.json.bad.",
     data_fallback: "The Speedtest shared folder was not found. Results are stored in the app folder for now."
   };
+  var SLOW = "Less than half the usual download speed";
   var ARC = "M60.4 239.6A127 127 0 1 1 239.6 239.6";
 
   var app = document.getElementById("app");
@@ -458,13 +459,14 @@
     var chart = '<section class="card chartcard"><div class="legend"><span><i></i>Download</span><span><i class="up"></i>Upload</span>' +
       '<div class="grow"></div><span>Mbps</span></div><svg class="chart" id="chart" role="img" aria-label="Download and upload over the last ' +
       ui.histDays + ' days"></svg></section>';
+    var low = slow();
     var rows = list.slice().reverse().map(function (r) {
       var fail = !!r.error;
       return '<tr data-key="' + esc(r.id) + '"><td class="num">' + esc(when(r.time)) + "</td><td>" + esc(NAMES[r.provider] || r.provider) + '</td><td class="srv" title="' +
         esc(r.server) + '">' + esc(r.server || "—") + "</td>" +
         (fail
           ? '<td class="r bad" title="' + esc(failure(r).text) + '"><b>Failed</b></td><td class="r muted">—</td><td class="r muted">—</td>'
-          : '<td class="r num"><b>' + mbps(r.down) + '</b></td><td class="r num"><b>' + mbps(r.up) + '</b></td><td class="r num">' + ms(r.ping) + " ms</td>") +
+          : '<td class="r num' + (low[r.id] ? ' bad" title="' + SLOW : "") + '"><b>' + mbps(r.down) + '</b></td><td class="r num"><b>' + mbps(r.up) + '</b></td><td class="r num">' + ms(r.ping) + " ms</td>") +
         '<td class="muted">' + (r.trigger === "auto" ? "Auto" : "Manual") + "</td></tr>";
     }).join("");
     var never = !Object.keys(state.last).length;
@@ -482,6 +484,19 @@
       seg("histdays", [[7, "7d"], [30, "30d"], [90, "90d"]], ui.histDays, "Range") +
       '<a class="btn" href="api/export.csv?days=' + ui.histDays + '" download>' + icon("file", 16, 2) + "CSV</a>";
     return top("History", right) + content(kpis + chart + table);
+  }
+  // slow lists (by id) the tests under half the median download of their
+  // provider over the period, from 5 tests on.
+  function slow() {
+    var ids = {};
+    ["cloudflare", "iperf3"].forEach(function (p) {
+      var ok = (ui.history || []).filter(function (r) { return r.provider === p && !r.error; });
+      if (ok.length < 5) return;
+      var v = ok.map(function (r) { return r.down; }).sort(function (a, b) { return a - b; });
+      var median = (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2;
+      ok.forEach(function (r) { if (r.down < median / 2) ids[r.id] = true; });
+    });
+    return ids;
   }
   function drawChart() {
     var svg = document.getElementById("chart");
@@ -528,6 +543,13 @@
             esc(when(r.time) + ", " + NAMES[r.provider] + ": " + mbps(r[k[0]]) + " Mbps") + "</title></circle>");
         });
       });
+    });
+    var low = slow();
+    ok.forEach(function (r) {
+      if (!low[r.id]) return;
+      var x = X(r.time), end = x > W - 60;
+      out.push('<circle cx="' + x.toFixed(1) + '" cy="' + Y(r.down).toFixed(1) + '" r="4" fill="var(--card)" stroke="var(--bad)" stroke-width="2"><title>' + SLOW + "</title></circle>");
+      out.push('<text class="low" x="' + (x + (end ? -9 : 9)).toFixed(1) + '" y="' + (Y(r.down) + 4).toFixed(1) + '" text-anchor="' + (end ? "end" : "start") + '">' + Math.round(r.down / 1e6) + "</text>");
     });
     list.forEach(function (r) {
       if (r.error) out.push('<circle cx="' + X(r.time).toFixed(1) + '" cy="' + B + '" r="4" fill="var(--card)" stroke="var(--bad)" stroke-width="2"><title>' + esc(failure(r).text) + "</title></circle>");

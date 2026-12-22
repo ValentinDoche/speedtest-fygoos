@@ -118,6 +118,7 @@ svg { flex-shrink: 0; }
 .legend i.up { height: 0; border-top: 3px dashed var(--up); background: none; }
 .chart { width: 100%; height: 140px; display: block; }
 .chart text { font-size: 11px; fill: var(--muted); }
+.chart text.low { fill: var(--bad); font-weight: 600; }
 .tablecard { flex-grow: 1; min-height: 0; overflow: auto; }
 .empty { height: 100%; display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--muted); }
 .empty.lost { width: 100%; }
