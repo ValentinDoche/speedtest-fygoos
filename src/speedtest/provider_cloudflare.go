@@ -149,7 +149,7 @@ func (p *CloudflareProvider) direction(ctx context.Context, c *http.Client,
 		})
 	})
 	switch {
-	case ctx.Err() != nil && bps == 0:
+	case ctx.Err() != nil: // stopped: a partial rate is not a result
 		return 0, ctx.Err()
 	case refused >= cfMaxRefused:
 		return 0, refusal

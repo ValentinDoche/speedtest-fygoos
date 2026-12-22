@@ -228,3 +228,32 @@ func TestTheRateLeavesOutBytesTakenBackAfterTheWarmPeriod(t *testing.T) {
 		t.Fatalf("rate = %v, want about %v", bps, want)
 	}
 }
+
+// stopIn runs p and cancels it at the first live rate (for a ping: at once)
+// of the phase.
+func stopIn(t *testing.T, p Provider, server, phase string) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var stopped time.Time
+	_, err := p.Run(ctx, server, func(at string, rate float64, _ Result) {
+		if at == phase && (rate > 0 || phase == PhasePing) && stopped.IsZero() {
+			stopped = time.Now()
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("stopped in %s: error = %v, want context.Canceled", phase, err)
+	}
+	if d := time.Since(stopped); d > 3*time.Second {
+		t.Errorf("stopped in %s: took %v", phase, d)
+	}
+}
+
+func TestCloudflareStoppedInAnyPhaseIsCanceled(t *testing.T) {
+	for _, phase := range []string{PhasePing, PhaseDownload, PhaseUpload} {
+		p := newFakeCloudflare(t, &fakeCloudflare{})
+		p.Duration = time.Second
+		stopIn(t, p, "", phase)
+	}
+}

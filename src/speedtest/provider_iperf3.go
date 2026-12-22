@@ -119,6 +119,9 @@ func (p *Iperf3Provider) test(ctx context.Context, host string, ports []int, rev
 	for _, port := range ports {
 		var bps float64
 		bps, err = p.session(ctx, net.JoinHostPort(host, strconv.Itoa(port)), reverse, rtts, started, live)
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
 		if !errors.Is(err, ErrServerBusy) {
 			return bps, err
 		}
@@ -212,7 +215,8 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 		return 0, err
 	}
 	defer ctrl.Close()
-	stop := context.AfterFunc(ctx, func() { ctrl.SetDeadline(time.Now()) }) //nolint:errcheck
+	// Closed, not given a deadline: the ones set below would replace it.
+	stop := context.AfterFunc(ctx, func() { ctrl.Close() })
 	defer stop()
 	// A server busy with another client may not answer at all: give it a few
 	// seconds, then try the next port.

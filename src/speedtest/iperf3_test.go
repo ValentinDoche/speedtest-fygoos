@@ -2,6 +2,7 @@ package speedtest
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"strconv"
@@ -211,5 +212,29 @@ func TestIperf3TriesTheNextPortWhenTheServerIsBusy(t *testing.T) {
 	r, err := p.Run(context.Background(), "iperf.test:5201-5203", noReport)
 	if err != nil || r.Down <= 0 || r.Up <= 0 {
 		t.Fatalf("result = %+v, %v", r, err)
+	}
+}
+
+func TestIperf3StoppedInAnyPhaseIsCanceled(t *testing.T) {
+	f := startFakeIperf(t, &fakeIperf{})
+	for _, phase := range []string{PhasePing, PhaseDownload, PhaseUpload} {
+		p := shortIperf(t, nil)
+		p.Duration = time.Second
+		stopIn(t, p, f.addr, phase)
+	}
+}
+
+func TestIperf3StopsWhileTheServerIsSilent(t *testing.T) {
+	f := startFakeIperf(t, &fakeIperf{silent: true})
+	p := shortIperf(t, nil)
+	p.hello = 20 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := p.Run(ctx, f.addr, noReport); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("stopped after %v", d)
 	}
 }
