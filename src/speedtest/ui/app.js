@@ -167,7 +167,8 @@
     }).catch(function (e) { ui.error = e.message; }).then(function () {
       changes++;
       if (test) ui.busy = false;
-      render(!!ui.error); schedule();
+      render(!!ui.error);
+      if (test && ui.error) refresh(); else schedule(); // a test may have started all the same
     });
     return queue;
   }
@@ -252,7 +253,7 @@
     var first = ui.said === null, text = "";
     ui.said = now;
     if (l.running) text = NAMES[l.provider] + " test: " + l.phase;
-    else if (!first) text = "Test finished";
+    else if (!first) text = l.stopped ? "Test stopped, not saved" : "Test finished";
     if (text) status.textContent = text;
   }
   function side(current) {
@@ -289,18 +290,26 @@
     for (var i = 0; i < steps.length; i++) if (v <= steps[i] * 0.95) return steps[i];
     return steps[steps.length - 1];
   }
+  // series: which test of an automatic run is in progress, "" for a single test.
+  function series(live) {
+    return live.total > 1 ? "Test " + live.index + " of " + live.total + " · " + NAMES[live.provider] : "";
+  }
   function testPage() {
     var live = state.live, running = live.running, p = running ? live.provider : ui.provider;
-    var last = state.last[p], shown = running ? live.partial : (last || null);
+    // Stopped: the values measured so far stay, though they are not saved.
+    var part = live.partial || {}, stopped = !running && live.stopped && (live.provider || part.provider) === p;
+    var last = state.last[p], shown = running || stopped ? part : (last || null);
     var phase = running ? live.phase : "done";
     var order = ["ping", "download", "upload"], at = order.indexOf(phase);
+    var measured = shown ? [shown.ping, shown.down, shown.up] : [];
 
     // Steps: done / now / failed / waiting. A failed test names its phase
     // ("download: …").
-    var failedAt = !running && shown && shown.error ? Math.max(0, order.indexOf(String(shown.error).split(":")[0])) : -1;
+    var failedAt = !running && !stopped && shown && shown.error ? Math.max(0, order.indexOf(String(shown.error).split(":")[0])) : -1;
     var steps = order.map(function (s, i) {
       var st = "";
-      if (running) st = i < at ? "ok" : i === at ? "now" : "";
+      if (stopped) st = measured[i] && i !== order.indexOf(part.phase) ? "ok" : "";
+      else if (running) st = i < at ? "ok" : i === at ? "now" : "";
       else if (failedAt >= 0) st = i < failedAt ? "ok" : i === failedAt ? "bad" : "";
       else if (shown) st = "ok";
       var ic = st === "ok" ? "tick" : st === "now" ? "play" : st === "bad" ? "cross" : "dot";
@@ -308,15 +317,19 @@
     }).join("");
     var status;
     if (running) status = phase.charAt(0).toUpperCase() + phase.slice(1) + " · " + Math.floor(live.elapsed) + " s";
+    else if (stopped) status = "Stopped · not saved";
     else if (shown && shown.error) status = '<span class="bad" title="' + esc(shown.error) + '">Failed · ' + hhmm(new Date(shown.time)) + "</span>";
     else if (shown) status = "Done · " + when(shown.time);
     else status = "Ready";
+
+    var note = running ? series(live) : "";
+    note = note ? '<div class="note muted">' + esc(note) + "</div>" : "";
 
     // Gauge: live rate during download/upload, else the download result.
     var value = 0, name = "Download";
     if (running && (phase === "download" || phase === "upload")) { value = live.rate; name = phase === "upload" ? "Upload" : "Download"; }
     else if (running) { name = "Ping"; }
-    else if (shown && !shown.error) value = shown.down;
+    else if (shown && (stopped || !shown.error)) value = shown.down;
     var mb = value / 1e6;
     if (!running) ui.scale = niceScale(Math.max(mb, 100));
     else if (mb > ui.scale * 0.95) ui.scale = niceScale(mb);
@@ -368,7 +381,7 @@
       esc((running ? live.server : d.server) || "—") + "</b></div></section></div>";
 
     return top("Speed test") + content('<div class="test"><section class="card gaugecard">' +
-      '<div class="steps">' + steps + '<div class="grow"></div><span class="num small muted">' + status + "</span></div>" +
+      '<div class="steps">' + steps + '<div class="grow"></div><span class="num small muted">' + status + "</span></div>" + note +
       '<div class="grow"></div>' + gauge + '<div class="grow"></div>' + controls + "</section>" + stats + "</div>");
   }
 
