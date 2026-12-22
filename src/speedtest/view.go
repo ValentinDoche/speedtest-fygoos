@@ -3,6 +3,7 @@ package speedtest
 import (
 	"bufio"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,7 @@ func (m *Manager) View(canEdit bool, settingsPath string) View {
 		v.Live.Elapsed = m.opts.Now().Sub(m.phaseStart).Seconds()
 	}
 	v.Config = m.cfg
+	v.Warnings = slices.Clone(m.warnings)
 	if !m.nextRun.IsZero() {
 		t := m.nextRun
 		v.NextRun = &t

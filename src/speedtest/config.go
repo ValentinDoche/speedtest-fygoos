@@ -1,6 +1,7 @@
 package speedtest
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -9,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // Intervals offered for automatic runs, in minutes.
@@ -83,24 +86,155 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// LoadConfig reads path; a missing or invalid file gives the defaults (and
-// the error, for the log).
+// ErrConfigReset: config.json was unreadable. A copy is in BadConfigName, and
+// what could be recovered is the new config.json.
+var ErrConfigReset = errors.New("settings reset")
+
+// LoadConfig reads path; a missing file gives the defaults. An invalid one is
+// copied to BadConfigName, then replaced by the fields still readable
+// (ErrConfigReset). With any other error the file is left untouched: the
+// returned settings are for memory only and never prune the history.
 func LoadConfig(path string) (Config, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return DefaultConfig(), nil
 	}
 	if err != nil {
-		return DefaultConfig(), err
+		c := DefaultConfig()
+		c.KeepDays = 0
+		return c, err
 	}
 	c := DefaultConfig()
-	if err := json.Unmarshal(b, &c); err != nil {
-		return DefaultConfig(), err
+	bad := json.Unmarshal(b, &c)
+	if bad == nil {
+		bad = c.Validate()
 	}
-	if err := c.Validate(); err != nil {
-		return DefaultConfig(), err
+	if bad == nil {
+		return c, nil
 	}
-	return c, nil
+	c = recoverConfig(b)
+	if err := writeFileAtomic(filepath.Join(filepath.Dir(path), BadConfigName), b, 0o600); err != nil {
+		return c, fmt.Errorf("%w; copy to %s: %w", bad, BadConfigName, err)
+	}
+	if err := c.Save(path); err != nil {
+		return c, fmt.Errorf("%w: %w; save: %w", ErrConfigReset, bad, err)
+	}
+	return c, fmt.Errorf("%w: %w", ErrConfigReset, bad)
+}
+
+// recoverConfig takes the valid fields of a damaged file, one by one. What is
+// lost gets the safe value: history kept forever, no automatic run with a
+// half-known schedule, no /metrics without the token it had.
+func recoverConfig(b []byte) Config {
+	found := scalars(b)
+	c := DefaultConfig()
+	// set applies one field and tells whether it was there and valid.
+	set := func(key string, apply func(c *Config, v any) bool) bool {
+		v, ok := found[key]
+		if !ok {
+			return false
+		}
+		next := c
+		if !apply(&next, v) || next.Validate() != nil {
+			return false
+		}
+		c = next
+		return true
+	}
+	text := func(field func(*Config) *string) func(*Config, any) bool {
+		return func(c *Config, v any) (ok bool) { *field(c), ok = v.(string); return ok }
+	}
+	flag := func(field func(*Config) *bool) func(*Config, any) bool {
+		return func(c *Config, v any) (ok bool) { *field(c), ok = v.(bool); return ok }
+	}
+	number := func(field func(*Config) *int) func(*Config, any) bool {
+		return func(c *Config, v any) bool {
+			n, ok := v.(json.Number)
+			if !ok {
+				return false
+			}
+			i, err := strconv.Atoi(n.String())
+			*field(c) = i
+			return err == nil
+		}
+	}
+
+	set("provider", text(func(c *Config) *string { return &c.Provider }))
+	set("iperfServer", text(func(c *Config) *string { return &c.IperfServer }))
+	if !set("keepDays", number(func(c *Config) *int { return &c.KeepDays })) {
+		c.KeepDays = 0
+	}
+
+	whole := true
+	for _, ok := range []bool{
+		set("schedule.on", flag(func(c *Config) *bool { return &c.Schedule.On })),
+		set("schedule.every", number(func(c *Config) *int { return &c.Schedule.Every })),
+		set("schedule.provider", text(func(c *Config) *string { return &c.Schedule.Provider })),
+		set("schedule.quietOn", flag(func(c *Config) *bool { return &c.Schedule.QuietOn })),
+		set("schedule.quietFrom", number(func(c *Config) *int { return &c.Schedule.QuietFrom })),
+		set("schedule.quietTo", number(func(c *Config) *int { return &c.Schedule.QuietTo })),
+	} {
+		whole = whole && ok
+	}
+	c.Schedule.On = c.Schedule.On && whole
+
+	set("metrics.on", flag(func(c *Config) *bool { return &c.Metrics.On }))
+	if !set("metrics.token", text(func(c *Config) *string { return &c.Metrics.Token })) {
+		c.Metrics.On = false
+	}
+	return c
+}
+
+// scalars lists the values of a JSON object by path ("schedule.every"), up to
+// the first syntax error. Arrays are left out.
+func scalars(b []byte) map[string]any {
+	out := map[string]any{}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var object func(prefix string) bool
+	object = func(prefix string) bool {
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				return false
+			}
+			name, ok := key.(string)
+			if !ok {
+				return false
+			}
+			v, err := dec.Token()
+			if err != nil {
+				return false
+			}
+			switch v {
+			case json.Delim('{'):
+				if !object(prefix + name + ".") {
+					return false
+				}
+			case json.Delim('['):
+				for dec.More() {
+					var skip json.RawMessage
+					if dec.Decode(&skip) != nil {
+						return false
+					}
+				}
+				if _, err := dec.Token(); err != nil {
+					return false
+				}
+			default:
+				if _, isNumber := v.(json.Number); isNumber && dec.InputOffset() == int64(len(b)) {
+					return false // the file ends here: digits may be missing
+				}
+				out[prefix+name] = v
+			}
+		}
+		_, err := dec.Token() // the closing brace
+		return err == nil
+	}
+	if t, err := dec.Token(); err == nil && t == json.Delim('{') {
+		object("")
+	}
+	return out
 }
 
 // Save writes path atomically, readable by its owner only (it may hold the
@@ -114,7 +248,8 @@ func (c Config) Save(path string) error {
 }
 
 func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	// config.json.bad uses config.json.<digits> too: uninstalling removes those.
+	tmp, err := os.CreateTemp(filepath.Dir(path), strings.TrimSuffix(filepath.Base(path), ".bad")+".*")
 	if err != nil {
 		return err
 	}
@@ -124,6 +259,11 @@ func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
 		return err
 	}
 	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	// On disk before the rename: a power cut must not leave an empty file.
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		return err
 	}

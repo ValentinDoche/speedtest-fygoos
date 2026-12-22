@@ -48,6 +48,8 @@ type Manager struct {
 
 	mu         sync.Mutex
 	cfg        Config
+	cfgUnread  bool     // config.json could not be read: never write over it
+	warnings   []string // for the UI, Warn constants
 	live       Live
 	phaseStart time.Time
 	cancel     context.CancelFunc
@@ -57,8 +59,8 @@ type Manager struct {
 	nextRun    time.Time
 }
 
-// New loads the settings and the history from the data folder. On a bad
-// settings file it starts with the defaults and returns the error too.
+// New loads the settings and the history from the data folder. On a bad file
+// it starts with what it could read and returns the error too.
 func New(opts Options) (*Manager, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -75,9 +77,20 @@ func New(opts Options) (*Manager, error) {
 	}
 	store, err := OpenStore(filepath.Join(opts.DataDir, "results.jsonl"))
 	m.store = store
-	cfg, cerr := LoadConfig(m.cfgPath)
-	m.cfg = cfg
+	cerr := m.loadConfig()
 	return m, errors.Join(err, cerr)
+}
+
+// loadConfig reads the settings; the caller holds mu, or is New.
+func (m *Manager) loadConfig() error {
+	cfg, err := LoadConfig(m.cfgPath)
+	m.cfg = cfg
+	reset := errors.Is(err, ErrConfigReset)
+	m.cfgUnread = err != nil && !reset
+	if reset {
+		m.warnings = append(m.warnings, WarnConfigReset)
+	}
+	return err
 }
 
 // Config returns a copy of the settings.
@@ -90,6 +103,12 @@ func (m *Manager) Config() Config {
 // Update changes the settings with fn, validates and saves them.
 func (m *Manager) Update(fn func(*Config)) error {
 	m.mu.Lock()
+	if m.cfgUnread {
+		if err := m.loadConfig(); m.cfgUnread {
+			m.mu.Unlock()
+			return fmt.Errorf("read settings: %w", err)
+		}
+	}
 	c := m.cfg
 	fn(&c)
 	if err := c.Validate(); err != nil {
