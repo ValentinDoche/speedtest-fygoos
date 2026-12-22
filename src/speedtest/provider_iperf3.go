@@ -22,11 +22,16 @@ import (
 type Iperf3Provider struct {
 	Streams  int
 	Duration time.Duration // per direction
+
+	hello time.Duration // longest wait for the server's first answer
+	dial  func(ctx context.Context, addr string) (net.Conn, error)
 }
 
 // NewIperf3 returns the provider with its usual settings.
 func NewIperf3() *Iperf3Provider {
-	return &Iperf3Provider{Streams: 4, Duration: 10 * time.Second}
+	d := net.Dialer{Timeout: 10 * time.Second}
+	return &Iperf3Provider{Streams: 4, Duration: 10 * time.Second, hello: iperfHello,
+		dial: func(ctx context.Context, addr string) (net.Conn, error) { return d.DialContext(ctx, "tcp", addr) }}
 }
 
 // iperf3 control states (iperf_api.h).
@@ -194,10 +199,9 @@ func readJSONMsg(r io.Reader, v any) error {
 // still in our socket buffers never reached it).
 func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 	rtts *[]time.Duration, started func(), live func(float64)) (float64, error) {
-	d := net.Dialer{Timeout: 10 * time.Second}
 	dial := func() (net.Conn, error) {
 		t := time.Now()
-		c, err := d.DialContext(ctx, "tcp", addr)
+		c, err := p.dial(ctx, addr)
 		if err == nil && rtts != nil {
 			*rtts = append(*rtts, time.Since(t))
 		}
@@ -212,7 +216,7 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 	defer stop()
 	// A server busy with another client may not answer at all: give it a few
 	// seconds, then try the next port.
-	ctrl.SetDeadline(time.Now().Add(iperfHello)) //nolint:errcheck
+	ctrl.SetDeadline(time.Now().Add(p.hello)) //nolint:errcheck
 	first := true
 
 	cookie := iperfCookie()

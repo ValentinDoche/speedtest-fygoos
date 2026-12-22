@@ -1,0 +1,215 @@
+package speedtest
+
+import (
+	"context"
+	"io"
+	"net"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// fakeIperf is an iperf3 server on 127.0.0.1. Its fields make it misbehave.
+type fakeIperf struct {
+	denied  bool                       // answers ACCESS_DENIED, as when it serves someone else
+	silent  bool                       // accepts and never answers
+	repeat  byte                       // sends this state twice
+	quitAt  byte                       // closes the connection instead of sending this state
+	endTime func(real float64) float64 // end_time sent in the results
+
+	addr     string
+	port     int
+	received atomic.Int64 // upload bytes of the last test
+	controls atomic.Int64 // control connections accepted
+
+	mu       sync.Mutex
+	conns    []net.Conn
+	sessions map[string]chan net.Conn
+}
+
+func startFakeIperf(t *testing.T, f *fakeIperf) *fakeIperf {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.addr, f.port = ln.Addr().String(), ln.Addr().(*net.TCPAddr).Port
+	f.sessions = map[string]chan net.Conn{}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			f.mu.Lock()
+			f.conns = append(f.conns, c)
+			f.mu.Unlock()
+			wg.Add(1)
+			go func() { defer wg.Done(); f.accept(c) }()
+		}
+	}()
+	t.Cleanup(func() {
+		ln.Close()
+		f.mu.Lock()
+		for _, c := range f.conns {
+			c.Close()
+		}
+		f.mu.Unlock()
+		wg.Wait()
+	})
+	return f
+}
+
+// accept tells control connections (new cookie) from data ones.
+func (f *fakeIperf) accept(c net.Conn) {
+	cookie := make([]byte, iperfCookieLen)
+	if _, err := io.ReadFull(c, cookie); err != nil {
+		return
+	}
+	f.mu.Lock()
+	streams, known := f.sessions[string(cookie)]
+	if !known {
+		streams = make(chan net.Conn, 128)
+		f.sessions[string(cookie)] = streams
+	}
+	f.mu.Unlock()
+	if known {
+		streams <- c
+		return
+	}
+	f.controls.Add(1)
+	defer c.Close()
+	switch {
+	case f.silent:
+		io.Copy(io.Discard, c) //nolint:errcheck // until the client gives up
+	case f.denied:
+		c.Write([]byte{iperfAccessDenied}) //nolint:errcheck
+	default:
+		f.serve(c, streams)
+	}
+}
+
+func (f *fakeIperf) serve(c net.Conn, streams chan net.Conn) {
+	send := func(state byte) bool {
+		if state == f.quitAt {
+			return false
+		}
+		b := []byte{state}
+		if state == f.repeat {
+			b = []byte{state, state}
+		}
+		_, err := c.Write(b)
+		return err == nil
+	}
+	var params struct {
+		Parallel int  `json:"parallel"`
+		Reverse  bool `json:"reverse"`
+	}
+	if !send(iperfParamExchange) || readJSONMsg(c, &params) != nil || !send(iperfCreateStreams) {
+		return
+	}
+	var data []net.Conn
+	for len(data) < params.Parallel {
+		select {
+		case s := <-streams:
+			data = append(data, s)
+		case <-time.After(5 * time.Second):
+			return
+		}
+	}
+	if !send(iperfTestStart) || !send(iperfTestRunning) {
+		return
+	}
+	start := time.Now()
+	f.received.Store(0)
+	for _, s := range data {
+		go func() {
+			if params.Reverse {
+				for {
+					if _, err := s.Write(uploadBuf); err != nil {
+						return
+					}
+				}
+			}
+			buf := make([]byte, iperfBlockLen)
+			for {
+				n, err := s.Read(buf)
+				f.received.Add(int64(n))
+				if err != nil {
+					return
+				}
+			}
+		}()
+	}
+	var b [1]byte
+	if _, err := io.ReadFull(c, b[:]); err != nil || b[0] != iperfTestEnd {
+		return
+	}
+	end := time.Since(start).Seconds()
+	if f.endTime != nil {
+		end = f.endTime(end)
+	}
+	var theirs iperfResults
+	if !send(iperfExchangeResults) || readJSONMsg(c, &theirs) != nil {
+		return
+	}
+	ours := iperfResults{Streams: []iperfStream{{ID: 1, Bytes: f.received.Load(), EndTime: end}}}
+	if writeJSONMsg(c, ours) != nil || !send(iperfDisplayResults) {
+		return
+	}
+	io.ReadFull(c, b[:]) //nolint:errcheck // IPERF_DONE
+}
+
+// shortIperf is the provider with short tests. names maps the addresses it
+// dials to fake servers; dialing any other name is a mistake of the test.
+func shortIperf(t *testing.T, names map[string]func(ctx context.Context) (net.Conn, error)) *Iperf3Provider {
+	t.Helper()
+	p := NewIperf3()
+	p.Streams, p.Duration = 2, 300*time.Millisecond
+	dial := p.dial
+	p.dial = func(ctx context.Context, addr string) (net.Conn, error) {
+		if to, ok := names[addr]; ok {
+			return to(ctx)
+		}
+		if host, _, _ := net.SplitHostPort(addr); host != "127.0.0.1" {
+			t.Errorf("dialed %s", addr)
+		}
+		return dial(ctx, addr)
+	}
+	return p
+}
+
+func to(f *fakeIperf) func(context.Context) (net.Conn, error) {
+	return func(context.Context) (net.Conn, error) { return net.Dial("tcp", f.addr) }
+}
+
+type dials = map[string]func(context.Context) (net.Conn, error)
+
+func TestIperf3MeasuresPingDownloadAndUpload(t *testing.T) {
+	f := startFakeIperf(t, &fakeIperf{})
+	server := "127.0.0.1:" + strconv.Itoa(f.port)
+	r, err := shortIperf(t, nil).Run(context.Background(), server, noReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Server != server || r.Ping <= 0 || r.Down <= 0 || r.Up <= 0 {
+		t.Fatalf("result = %+v", r)
+	}
+}
+
+func TestIperf3TriesTheNextPortWhenTheServerIsBusy(t *testing.T) {
+	denied := startFakeIperf(t, &fakeIperf{denied: true})
+	silent := startFakeIperf(t, &fakeIperf{silent: true})
+	free := startFakeIperf(t, &fakeIperf{})
+	p := shortIperf(t, dials{"iperf.test:5201": to(denied), "iperf.test:5202": to(silent), "iperf.test:5203": to(free)})
+	p.hello = time.Second // the silent one costs it once per direction
+	r, err := p.Run(context.Background(), "iperf.test:5201-5203", noReport)
+	if err != nil || r.Down <= 0 || r.Up <= 0 {
+		t.Fatalf("result = %+v, %v", r, err)
+	}
+}
