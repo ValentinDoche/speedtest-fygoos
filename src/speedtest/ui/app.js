@@ -539,7 +539,7 @@
       '<div class="row"><span class="k">Every</span>' + seg("every", state.intervals.map(function (m) { return [m, EVERY[m] || m + " min"]; }), s.every, "Interval", "", edit) + "</div>" +
       '<div class="row"><span class="k">Provider</span>' + seg("schedprovider", [["cloudflare", "Cloudflare"], ["iperf3", "iperf3"], ["both", "Both"]], s.provider, "Provider", "", edit) + "</div>" +
       '<div class="row"><span class="k">iperf3 server</span><input class="input" list="presets" data-action="schedserver" aria-label="iperf3 server" style="width:260px" value="' +
-        esc(ui.schedServer === null ? c.iperfServer : ui.schedServer) + '"' + dis(edit) + '><datalist id="presets">' + state.iperfPresets.map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist></div>" +
+        esc(ui.schedServer === null ? s.iperfServer || c.iperfServer : ui.schedServer) + '"' + dis(edit) + '><datalist id="presets">' + state.iperfPresets.map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist></div>" +
       '<div class="row"><span class="k">Quiet hours</span>' + sw("quiet", s.quietOn, "Quiet hours", edit) + hourSelect("quietfrom", s.quietFrom) +
         '<span class="muted">–</span>' + hourSelect("quietto", s.quietTo) + "</div>" +
       '<div class="row"><span class="k">Data</span><span class="num">' + perDay(s) + "</span></div>" +
@@ -676,7 +676,7 @@
     if (a === "quietfrom") sched({ quietFrom: +v });
     else if (a === "quietto") sched({ quietTo: +v });
     else if (a === "keep") settings({ keepDays: +v });
-    else if (a === "schedserver") settings({ iperfServer: v });
+    else if (a === "schedserver") sched({ iperfServer: v });
   });
   window.addEventListener("hashchange", function () { ui.error = ""; ui.schedServer = null; ui.confirm = ""; if (page() === "metrics") loadPreview(); render(); });
   setInterval(function () { if (page() === "metrics") loadPreview(); }, 10000);
