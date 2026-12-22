@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -94,7 +93,7 @@ func (p *CloudflareProvider) Run(ctx context.Context, _ string, report Report) (
 	report(PhasePing, 0, res)
 	rtts, vars, err := p.pings(ctx, c)
 	if err != nil {
-		return res, fmt.Errorf("ping: %w", err)
+		return res, cfFailed(PhasePing, err)
 	}
 	res.Ping, res.Jitter = latency(rtts)
 	if len(vars) > 0 {
@@ -104,15 +103,25 @@ func (p *CloudflareProvider) Run(ctx context.Context, _ string, report Report) (
 	report(PhaseDownload, 0, res)
 	res.Down, err = p.direction(ctx, c, p.download, func(r float64) { report(PhaseDownload, r, res) })
 	if err != nil {
-		return res, fmt.Errorf("download: %w", err)
+		return res, cfFailed(PhaseDownload, err)
 	}
 
 	report(PhaseUpload, 0, res)
 	res.Up, err = p.direction(ctx, c, p.upload, func(r float64) { report(PhaseUpload, r, res) })
 	if err != nil {
-		return res, fmt.Errorf("upload: %w", err)
+		return res, cfFailed(PhaseUpload, err)
 	}
 	return res, nil
+}
+
+// cfFailed is failed for a server the user can't choose: when its name is
+// unknown or its connection refused, the NAS has no working internet access.
+func cfFailed(phase string, err error) error {
+	code, _ := Classify(err)
+	if code == CodeHostNotFound || code == CodeRefused {
+		code = CodeNoNetwork
+	}
+	return &TestError{Code: code, Phase: phase, Err: err}
 }
 
 // direction measures the rate of transfer, repeated on every connection. It
