@@ -179,6 +179,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_RESULT: ${{ needs.release.result }}
         run: |
-          gh issue create --title "Release $GITHUB_REF_NAME failed" --assignee "$GITHUB_REPOSITORY_OWNER" \
-            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # Only the screenshots come after the release.
+          if [ "$RELEASE_RESULT" = success ]; then
+            export title="Release $GITHUB_REF_NAME published, screenshots failed"
+          else
+            export title="Release $GITHUB_REF_NAME failed"
+          fi
+          body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+          # The search is approximate, so the title is compared again. If it
+          # fails, a second issue is better than none.
+          issue=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq 'map(select(.title == env.title)) | .[0].number // empty') || issue=""
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" --body "$body"
+          fi
