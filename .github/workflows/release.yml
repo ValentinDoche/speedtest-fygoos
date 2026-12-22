@@ -23,10 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The latest patch of the Go version in go.mod. No cache: the released
+      # binaries are built from the sources only.
       - uses: actions/setup-go@v5
         with:
           go-version-file: src/go.mod
-          cache-dependency-path: src/go.sum
+          check-latest: true
+          cache: false
 
       - uses: actions/setup-python@v5
         with:
@@ -44,7 +47,11 @@ jobs:
           for f in package/wizard/* package/config/* package/app/ui/config; do
             python -I -m json.tool "$f" > /dev/null || { echo "Invalid JSON: $f"; exit 1; }
           done
-          if ls src/*.go > /dev/null 2>&1; then (cd src && go vet ./...); fi
+          (cd src && go vet ./... && go test ./...)
+
+      - name: Known vulnerabilities
+        working-directory: src
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
       - name: Install fnpack
         run: |
