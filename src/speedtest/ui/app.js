@@ -121,7 +121,7 @@
       timeout: ["No answer", "The test server did not answer in time. Try again later."],
       http_refused: ["Refused", "Cloudflare refused the test" + (http ? " (HTTP " + http[1] + ")" : "") + ". Try again later."],
       no_data: ["No data", "The test server sent no data. Try again later."],
-      bad_server: ["Unexpected answer", "This server did not answer like an iperf3 server. Check the address."]
+      bad_server: ["Unexpected answer", "This server did not answer like an iperf3 server. Check the address or try another server."]
     }[code] || ["Test failed", "The test failed: " + raw.replace(/^(ping|download|upload): /, "")];
     return { phase: r.phase || raw.split(":")[0], short: t[0], text: t[1] };
   }
