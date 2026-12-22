@@ -195,3 +195,91 @@ func TestADamagedConfigIsNotReplacedWithoutACopy(t *testing.T) {
 		t.Errorf("config.json = %q", got)
 	}
 }
+
+// config100 is config.json as 1.0.0-2 writes it.
+func config100(keepDays int) string {
+	return `{
+  "provider": "iperf3",
+  "iperfServer": "192.168.1.20:5201",
+  "schedule": {
+    "on": true,
+    "every": 180,
+    "provider": "both",
+    "quietOn": true,
+    "quietFrom": 22,
+    "quietTo": 6
+  },
+  "metrics": {
+    "on": true,
+    "token": "s3cret"
+  },
+  "keepDays": ` + strconv.Itoa(keepDays) + `
+}
+`
+}
+
+func TestTheDataOf100LoadsWithoutLossAndIsNotRewritten(t *testing.T) {
+	stamp := func(days int) (id, at string) {
+		d := time.Now().AddDate(0, 0, -days)
+		return strconv.FormatInt(d.UnixMilli(), 10), d.Format(time.RFC3339Nano)
+	}
+	for _, c := range []struct{ keepDays, kept int }{{0, 3}, {365, 2}} {
+		t.Run(strconv.Itoa(c.keepDays)+" days", func(t *testing.T) {
+			dir := t.TempDir()
+			cfgPath, resPath := filepath.Join(dir, "config.json"), filepath.Join(dir, "results.jsonl")
+			id1, at1 := stamp(400)
+			id2, at2 := stamp(20)
+			id3, at3 := stamp(1)
+			veryOld := `{"id":` + id1 + `,"time":"` + at1 + `","provider":"cloudflare","server":"Paris (CDG)","isp":"Free","ip":"192.0.2.1","down":938204000,"up":510000000,"ping":7.1,"jitter":1.2,"trigger":"auto"}` + "\n"
+			recent := `{"id":` + id2 + `,"time":"` + at2 + `","provider":"iperf3","server":"192.168.1.20:5201","down":2350000000,"up":2340000000,"ping":0.4,"jitter":0.1,"trigger":"manual"}` + "\n" +
+				`{"id":` + id3 + `,"time":"` + at3 + `","provider":"iperf3","server":"192.168.1.20:5201","down":0,"up":0,"ping":0,"jitter":0,"trigger":"auto","error":"download: dial tcp 192.168.1.20:5201: connect: connection refused"}` + "\n"
+			writeFile(t, cfgPath, config100(c.keepDays))
+			writeFile(t, resPath, veryOld+recent)
+
+			m, err := New(Options{DataDir: dir, Providers: map[string]Provider{Cloudflare: fake{}, Iperf3: fake{}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(m.History(0)); got != 3 {
+				t.Fatalf("results = %d, want 3", got)
+			}
+			want := Config{Provider: Iperf3, IperfServer: "192.168.1.20:5201", KeepDays: c.keepDays,
+				Schedule: Schedule{On: true, Every: 180, Provider: Both, QuietOn: true, QuietFrom: 22, QuietTo: 6, IperfServer: "192.168.1.20:5201"},
+				Metrics:  Metrics{On: true, Token: "s3cret"}}
+			if m.Config() != want {
+				t.Errorf("config = %+v\nwant     %+v", m.Config(), want)
+			}
+			if v := m.View(true, ""); len(v.Warnings) != 0 || v.Last[Iperf3].Code != "" || !strings.HasPrefix(v.Last[Iperf3].Error, "download: dial") {
+				t.Errorf("warnings %v, last iperf3 %+v", v.Warnings, v.Last[Iperf3])
+			}
+
+			m.prune() // as the start of the server does
+			if got := readFile(t, cfgPath); got != config100(c.keepDays) {
+				t.Errorf("config.json was rewritten:\n%s", got)
+			}
+			file := recent
+			if c.keepDays == 0 {
+				file = veryOld + recent
+			}
+			if got := readFile(t, resPath); got != file {
+				t.Errorf("results.jsonl =\n%s\nwant\n%s", got, file)
+			}
+
+			// The first test on the LAN after the upgrade.
+			if err := (api{m: m}).run(nil, []byte(`{"provider":"iperf3","server":"192.168.1.99"}`)); err != nil {
+				t.Fatal(err)
+			}
+			m.wait()
+			want.IperfServer = "192.168.1.99"
+			if got, err := LoadConfig(cfgPath); err != nil || got != want {
+				t.Errorf("saved = %+v, %v\nwant    %+v", got, err, want)
+			}
+			if got := readFile(t, resPath); !strings.HasPrefix(got, file) || len(m.History(0)) != c.kept+1 {
+				t.Errorf("results.jsonl = %s", got)
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+				t.Errorf("files = %v", entries)
+			}
+		})
+	}
+}
