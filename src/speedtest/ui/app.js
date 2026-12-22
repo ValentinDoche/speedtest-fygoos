@@ -95,6 +95,32 @@
       '" data-action="' + action + '"' + dis(enabled) + "></button>";
   }
 
+  // failure explains a failed test: where (phase), a few words (short) and a
+  // sentence. Results of 1.0.0 only have the raw error, "phase: message".
+  var CODES = [
+    ["server_busy", /busy/i], ["host_not_found", /no such host|lookup /i], ["refused", /refused/i],
+    ["http_refused", /HTTP \d{3}/], ["no_network", /unreachable|no route/i], ["timeout", /timeout|timed out|deadline/i],
+    ["no_data", /no data/i]
+  ];
+  function failure(r) {
+    var raw = String(r.error), code = r.code, at = r.server || "this address", http = /HTTP (\d{3})/.exec(raw);
+    if (!code || code === "internal") CODES.some(function (c) { if (c[1].test(raw)) code = c[0]; return !!code; });
+    // Cloudflare has no address to correct: its name not found means no network.
+    if (code === "host_not_found" && r.provider === "cloudflare") code = "no_network";
+    var t = {
+      no_network: ["No network", "The NAS could not reach the test server. Check its internet connection."],
+      host_not_found: ["Server not found", 'Server "' + at.replace(/^\[(.*)\].*$|^([^:]*):[\d-]+$/, "$1$2") + '" not found. Check the address.'],
+      refused: r.provider === "cloudflare" ? ["Connection refused", "Cloudflare refused the connection. Try again later."]
+        : ["Connection refused", "No iperf3 server answered at " + at + ". Is iperf3 -s running?"],
+      server_busy: ["Server busy", "This iperf3 server is busy. Try again in a few minutes or choose another server."],
+      timeout: ["No answer", "The test server did not answer in time. Try again later."],
+      http_refused: ["Refused", "Cloudflare refused the test" + (http ? " (HTTP " + http[1] + ")" : "") + ". Try again later."],
+      no_data: ["No data", "The test server sent no data. Try again later."],
+      bad_server: ["Unexpected answer", "This server did not answer like an iperf3 server. Check the address."]
+    }[code] || ["Test failed", "The test failed: " + raw.replace(/^(ping|download|upload): /, "")];
+    return { phase: r.phase || raw.split(":")[0], short: t[0], text: t[1] };
+  }
+
   // Theme: follow FygoOS (same origin through the gateway), else the browser.
   function applyTheme() {
     var dark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -253,7 +279,7 @@
     var first = ui.said === null, text = "";
     ui.said = now;
     if (l.running) text = NAMES[l.provider] + " test: " + l.phase;
-    else if (!first) text = l.stopped ? "Test stopped, not saved" : "Test finished";
+    else if (!first) text = l.stopped ? "Test stopped, not saved" : l.partial && l.partial.error ? "Test failed. " + failure(l.partial).text : "Test finished";
     if (text) status.textContent = text;
   }
   function side(current) {
@@ -305,12 +331,12 @@
 
     // Steps: done / now / failed / waiting. A failed test names its phase
     // ("download: …").
-    var failedAt = !running && !stopped && shown && shown.error ? Math.max(0, order.indexOf(String(shown.error).split(":")[0])) : -1;
+    var failedAt = !running && !stopped && shown && shown.error ? order.indexOf(failure(shown).phase) : -1;
     var steps = order.map(function (s, i) {
       var st = "";
       if (stopped) st = measured[i] && i !== order.indexOf(part.phase) ? "ok" : "";
       else if (running) st = i < at ? "ok" : i === at ? "now" : "";
-      else if (failedAt >= 0) st = i < failedAt ? "ok" : i === failedAt ? "bad" : "";
+      else if (shown && shown.error) st = i === failedAt ? "bad" : measured[i] ? "ok" : "";
       else if (shown) st = "ok";
       var ic = st === "ok" ? "tick" : st === "now" ? "play" : st === "bad" ? "cross" : "dot";
       return '<span class="chip ' + st + '">' + icon(ic, 12, 2.6) + s.charAt(0).toUpperCase() + s.slice(1) + "</span>";
@@ -318,12 +344,13 @@
     var status;
     if (running) status = phase.charAt(0).toUpperCase() + phase.slice(1) + " · " + Math.floor(live.elapsed) + " s";
     else if (stopped) status = "Stopped · not saved";
-    else if (shown && shown.error) status = '<span class="bad" title="' + esc(shown.error) + '">Failed · ' + hhmm(new Date(shown.time)) + "</span>";
+    else if (shown && shown.error) status = '<span class="bad">Failed · ' + hhmm(new Date(shown.time)) + "</span>";
     else if (shown) status = "Done · " + when(shown.time);
     else status = "Ready";
 
     var note = running ? series(live) : "";
-    note = note ? '<div class="note muted">' + esc(note) + "</div>" : "";
+    note = note ? '<div class="note muted">' + esc(note) + "</div>"
+      : !running && !stopped && shown && shown.error ? '<div class="note bad" title="' + esc(shown.error) + '">' + esc(failure(shown).text) + "</div>" : "";
 
     // Gauge: live rate during download/upload, else the download result.
     var value = 0, name = "Download";
@@ -409,7 +436,7 @@
       return '<tr data-key="' + esc(r.id) + '"><td class="num">' + esc(when(r.time)) + "</td><td>" + esc(NAMES[r.provider] || r.provider) + '</td><td class="srv" title="' +
         esc(r.server) + '">' + esc(r.server || "—") + "</td>" +
         (fail
-          ? '<td class="r bad" colspan="1" title="' + esc(r.error) + '"><b>Failed</b></td><td class="r muted">—</td><td class="r muted">—</td>'
+          ? '<td class="r bad" title="' + esc(failure(r).text) + '"><b>Failed</b></td><td class="r muted">—</td><td class="r muted">—</td>'
           : '<td class="r num"><b>' + mbps(r.down) + '</b></td><td class="r num"><b>' + mbps(r.up) + '</b></td><td class="r num">' + ms(r.ping) + " ms</td>") +
         '<td class="muted">' + (r.trigger === "auto" ? "Auto" : "Manual") + "</td></tr>";
     }).join("");
@@ -467,7 +494,7 @@
       out.push('<circle cx="' + X(r.time).toFixed(1) + '" cy="' + Y(r.down).toFixed(1) + '" r="2.5" fill="var(--accent)"></circle>');
     });
     list.forEach(function (r) {
-      if (r.error) out.push('<circle cx="' + X(r.time).toFixed(1) + '" cy="' + B + '" r="4" fill="var(--card)" stroke="var(--bad)" stroke-width="2"><title>' + esc(r.error) + "</title></circle>");
+      if (r.error) out.push('<circle cx="' + X(r.time).toFixed(1) + '" cy="' + B + '" r="4" fill="var(--card)" stroke="var(--bad)" stroke-width="2"><title>' + esc(failure(r).text) + "</title></circle>");
     });
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
     svg.innerHTML = out.join("");
@@ -502,7 +529,7 @@
     var runs = state.recent.map(function (r) {
       var fail = !!r.error;
       return '<li><span class="when num">' + esc(when(r.time)) + '</span><span class="grow num" style="font-weight:500' + (fail ? ";color:var(--muted)" : "") + '"' +
-        (fail ? ' title="' + esc(r.error) + '"' : "") + ">" + (fail ? esc(NAMES[r.provider] + " · " + shortErr(r.error)) : mbps(r.down) + " / " + mbps(r.up) + " Mbps") +
+        (fail ? ' title="' + esc(NAMES[r.provider] + ". " + failure(r).text) + '"' : "") + ">" + (fail ? esc(failure(r).short) : mbps(r.down) + " / " + mbps(r.up) + " Mbps") +
         '</span><span class="chip sm ' + (fail ? "bad" : "ok") + '">' + icon(fail ? "cross" : "tick", 11, 2.8) + (fail ? "Failed" : "OK") + "</span></li>";
     }).join("");
     var runsCard = '<section class="card runs"><div class="lbl">Last runs</div>' +
@@ -510,7 +537,6 @@
     return top("Schedule", '<span style="font-weight:500">Auto runs</span>' + sw("auto", s.on, "Auto runs", edit)) +
       content('<div class="two">' + form + '<div class="col">' + nextCard + runsCard + "</div></div>");
   }
-  function shortErr(e) { e = String(e || ""); return e.length > 28 ? e.slice(0, 27) + "…" : e; }
 
   // ---------- Metrics ----------
   function metricsPage() {

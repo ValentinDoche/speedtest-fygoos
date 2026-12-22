@@ -83,7 +83,7 @@ svg { flex-shrink: 0; }
 .test { flex-grow: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; }
 .gaugecard { padding: 18px 22px 0; display: flex; flex-direction: column; align-items: center; min-height: 0; overflow: hidden; }
 .steps { align-self: stretch; display: flex; align-items: center; gap: 8px; }
-.note { align-self: stretch; margin-top: 8px; font-size: 13px; line-height: 18px; min-height: 0; overflow: hidden; }
+.note { align-self: stretch; margin-top: 8px; font-size: 13px; line-height: 18px; min-height: 0; overflow: hidden; overflow-wrap: anywhere; }
 .gauge { position: relative; width: 300px; height: 262px; flex-shrink: 0; }
 .gauge .val { position: absolute; left: 0; right: 0; top: 92px; display: flex; flex-direction: column; align-items: center; }
 .gauge .big { font-size: 48px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
