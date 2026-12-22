@@ -3,6 +3,7 @@ package speedtest
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -103,5 +104,150 @@ func TestAStoppedTestIsNeverAResultWhateverTheProviderAnswers(t *testing.T) {
 				t.Errorf("history = %+v", h)
 			}
 		})
+	}
+}
+
+// bothManager has a schedule of both providers, not on.
+func bothManager(t *testing.T) (m *Manager, cloudflare, iperf *script) {
+	t.Helper()
+	cloudflare, iperf = newScript(), newScript()
+	m = scripted(t, cloudflare, iperf)
+	if err := m.Update(func(c *Config) { c.Schedule.Provider = Both }); err != nil {
+		t.Fatal(err)
+	}
+	return m, cloudflare, iperf
+}
+
+func TestStopEndsTheWholeSeries(t *testing.T) {
+	m, cloudflare, iperf := bothManager(t)
+	if err := m.RunScheduleNow(); err != nil {
+		t.Fatal(err)
+	}
+	await(t, cloudflare.started)
+	m.Stop()
+	m.wait()
+	if len(iperf.started) != 0 {
+		t.Error("the second test started after Stop")
+	}
+	live := m.View(true, "").Live
+	if live.Running || !live.Stopped || live.Index != 1 || live.Total != 2 {
+		t.Errorf("live = %+v", live)
+	}
+	if h := m.History(0); len(h) != 0 {
+		t.Errorf("history = %+v", h)
+	}
+}
+
+func TestStopBetweenTwoTestsKeepsTheFirstAndCancelsTheSecond(t *testing.T) {
+	m, cloudflare, iperf := bothManager(t)
+	// Stop comes while the first result is being written to the history.
+	write := m.store.open
+	m.store.open = func() (io.WriteCloser, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.cancel() // what Stop does, then it waits
+		return write()
+	}
+	if err := m.RunScheduleNow(); err != nil {
+		t.Fatal(err)
+	}
+	await(t, cloudflare.started)
+	cloudflare.release <- struct{}{}
+	m.wait()
+
+	if len(iperf.started) != 0 {
+		t.Error("the second test started after Stop")
+	}
+	if h := m.History(0); len(h) != 1 || !h[0].OK() {
+		t.Errorf("history = %+v, want the first test", h)
+	}
+	live := m.View(true, "").Live
+	if live.Running || !live.Stopped || live.Index != 2 || live.Provider != Iperf3 || live.Partial.Down != 0 {
+		t.Errorf("live = %+v", live)
+	}
+	if err := m.Start(Iperf3, "lan-pc", Manual); err != nil {
+		t.Errorf("start after a stopped series: %v", err)
+	}
+}
+
+func TestASeriesIsBusyUntilItsLastTestAndTellsWhereItIs(t *testing.T) {
+	m, cloudflare, iperf := bothManager(t)
+	if err := m.RunScheduleNow(); err != nil {
+		t.Fatal(err)
+	}
+	busy := func() {
+		t.Helper()
+		if err := m.Start(Cloudflare, "", Manual); !errors.Is(err, ErrBusy) {
+			t.Errorf("Start = %v, want ErrBusy", err)
+		}
+		if err := m.RunScheduleNow(); !errors.Is(err, ErrBusy) {
+			t.Errorf("RunScheduleNow = %v, want ErrBusy", err)
+		}
+	}
+	for i, s := range []*script{cloudflare, iperf} {
+		await(t, s.started)
+		if live := m.View(true, "").Live; !live.Running || live.Index != i+1 || live.Total != 2 {
+			t.Errorf("live of test %d = %+v", i+1, live)
+		}
+		busy()
+		s.release <- struct{}{}
+	}
+	m.wait()
+	if h := m.History(0); len(h) != 2 {
+		t.Errorf("history = %+v", h)
+	}
+	if live := m.View(true, "").Live; live.Running || live.Stopped || live.Phase != PhaseDone {
+		t.Errorf("live = %+v", live)
+	}
+}
+
+func TestAFailedTestDoesNotEndTheSeries(t *testing.T) {
+	iperf := newScript()
+	iperf.release <- struct{}{}
+	m := scripted(t, fake{err: errors.New("ping: no route")}, iperf)
+	if err := m.Update(func(c *Config) { c.Schedule.Provider = Both }); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RunScheduleNow(); err != nil {
+		t.Fatal(err)
+	}
+	m.wait()
+	if h := m.History(0); len(h) != 2 || h[0].OK() || !h[1].OK() {
+		t.Errorf("history = %+v", h)
+	}
+}
+
+func TestASingleTestHasNoSeriesPosition(t *testing.T) {
+	p := newScript()
+	m := scripted(t, p, p)
+	if err := m.Start(Iperf3, "lan-pc", Manual); err != nil {
+		t.Fatal(err)
+	}
+	await(t, p.started)
+	if live := m.View(true, "").Live; live.Index != 0 || live.Total != 0 {
+		t.Errorf("live = %+v", live)
+	}
+}
+
+func TestStoppingTheServerEndsTheSeriesAndRefusesNewTests(t *testing.T) {
+	m, cloudflare, iperf := bothManager(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { m.Run(ctx); close(ended) }()
+	if err := m.RunScheduleNow(); err != nil {
+		t.Fatal(err)
+	}
+	await(t, cloudflare.started)
+	cancel()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not end")
+	}
+	if len(iperf.started) != 0 {
+		t.Error("the second test started")
+	}
+	if err := m.Start(Cloudflare, "", Manual); !errors.Is(err, ErrBusy) {
+		t.Errorf("Start while the server stops = %v", err)
 	}
 }

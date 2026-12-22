@@ -20,8 +20,8 @@ type Live struct {
 	Elapsed  float64 `json:"elapsed"` // seconds in this phase
 	Partial  Result  `json:"partial"`
 	Stopped  bool    `json:"stopped,omitempty"` // the last test was stopped by the user
-	Index    int     `json:"index,omitempty"`   // test of the series, from 1
-	Total    int     `json:"total,omitempty"`   // tests in the series
+	Index    int     `json:"index,omitempty"`   // test of the series, from 1 (absent for a single test)
+	Total    int     `json:"total,omitempty"`   // tests in the series (absent for a single test)
 }
 
 // Scrape is the last /metrics request.
@@ -52,9 +52,10 @@ type Manager struct {
 	warnings   []string // for the UI, Warn constants
 	live       Live
 	phaseStart time.Time
-	cancel     context.CancelFunc
-	done       chan struct{}
-	runs       map[[2]string]int // provider, ok|failed
+	cancel     context.CancelFunc // of the series in progress, nil when idle
+	done       chan struct{}      // closed at the end of the series
+	closed     bool               // the server stops: no new test
+	runs       map[[2]string]int  // provider, ok|failed
 	scrape     *Scrape
 	nextRun    time.Time
 }
@@ -128,38 +129,84 @@ func (m *Manager) Update(fn func(*Config)) error {
 	return m.store.Prune(c.KeepDays, m.opts.Now())
 }
 
+// test is one test of a series.
+type test struct {
+	provider, server string
+	p                Provider
+}
+
 // Start runs one test in the background. server is used by iperf3.
 func (m *Manager) Start(provider, server, trigger string) error {
-	p, ok := m.providers[provider]
-	if !ok {
-		return ErrUnknownProvider
-	}
-	if provider == Iperf3 {
-		if _, _, err := ParseServer(server); err != nil {
+	return m.startSeries(trigger, test{provider: provider, server: server})
+}
+
+// startSeries runs tests one after the other in the background. The Manager
+// is busy from now to the end of the last one; Stop ends the whole series.
+func (m *Manager) startSeries(trigger string, tests ...test) error {
+	for i := range tests {
+		t := &tests[i]
+		p, ok := m.providers[t.provider]
+		if !ok {
+			return ErrUnknownProvider
+		}
+		t.p = p
+		if t.provider != Iperf3 {
+			t.server = ""
+		} else if _, _, err := ParseServer(t.server); err != nil {
 			return err
 		}
-	} else {
-		server = ""
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.live.Running {
+	if m.cancel != nil || m.closed {
 		return ErrBusy
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m.cancel = cancel
-	m.done = make(chan struct{})
-	m.live = Live{Running: true, Provider: provider, Server: server, Phase: PhasePing,
-		Partial: Result{Provider: provider, Server: server}}
-	m.phaseStart = m.opts.Now()
-	go m.run(ctx, p, provider, server, trigger, m.done)
+	m.cancel, m.done = cancel, make(chan struct{})
+	m.show(tests, 0)
+	go m.runSeries(ctx, trigger, tests, m.done)
 	return nil
 }
 
-func (m *Manager) run(ctx context.Context, p Provider, provider, server, trigger string, done chan struct{}) {
+// show makes test i the one in progress; the caller holds mu.
+func (m *Manager) show(tests []test, i int) {
+	t := tests[i]
+	m.live = Live{Running: true, Provider: t.provider, Server: t.server, Phase: PhasePing,
+		Partial: Result{Provider: t.provider, Server: t.server}}
+	if len(tests) > 1 {
+		m.live.Index, m.live.Total = i+1, len(tests)
+	}
+	m.phaseStart = m.opts.Now()
+}
+
+func (m *Manager) runSeries(ctx context.Context, trigger string, tests []test, done chan struct{}) {
 	defer close(done)
+	for i, t := range tests {
+		partial, stopped := m.run(ctx, t, trigger)
+		m.mu.Lock()
+		if !stopped && i+1 < len(tests) {
+			m.show(tests, i+1)
+			if ctx.Err() == nil {
+				m.mu.Unlock()
+				continue
+			}
+			partial, stopped = m.live.Partial, true // stopped between two tests
+		}
+		m.live = Live{Phase: PhaseDone, Provider: m.live.Provider, Partial: partial, Stopped: stopped,
+			Index: m.live.Index, Total: m.live.Total}
+		m.cancel()
+		m.cancel = nil
+		m.mu.Unlock()
+		return
+	}
+}
+
+// run does one test and saves its result. When it was stopped, nothing is
+// saved: partial is what it had measured.
+func (m *Manager) run(ctx context.Context, t test, trigger string) (partial Result, stopped bool) {
+	provider, server := t.provider, t.server
 	start := m.opts.Now()
-	res, err := p.Run(ctx, server, func(phase string, rate float64, partial Result) {
+	res, err := t.p.Run(ctx, server, func(phase string, rate float64, partial Result) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if phase != m.live.Phase {
@@ -178,11 +225,8 @@ func (m *Manager) run(ctx context.Context, p Provider, provider, server, trigger
 		// Stopped: not a result, whatever the provider returned.
 		log.Printf("%s test stopped", provider)
 		m.mu.Lock()
-		m.live = Live{Phase: PhaseDone, Provider: provider, Stopped: true,
-			Partial: stoppedResult(res, m.live.Partial, m.live.Phase)}
-		m.cancel = nil
-		m.mu.Unlock()
-		return
+		defer m.mu.Unlock()
+		return stoppedResult(res, m.live.Partial, m.live.Phase), true
 	}
 	out := "ok"
 	if err != nil {
@@ -195,10 +239,9 @@ func (m *Manager) run(ctx context.Context, p Provider, provider, server, trigger
 		log.Printf("save result: %v", err)
 	}
 	m.mu.Lock()
-	m.live = Live{Phase: PhaseDone, Provider: provider, Partial: res}
-	m.cancel = nil
 	m.runs[[2]string{provider, out}]++
 	m.mu.Unlock()
+	return res, false
 }
 
 // stoppedResult is what a stopped test had measured, from the provider's
@@ -216,7 +259,15 @@ func stoppedResult(res, reported Result, phase string) Result {
 	return res
 }
 
-// Stop cancels the test in progress and waits for it.
+// Close stops the series in progress, waits for it and refuses new ones.
+func (m *Manager) Close() {
+	m.mu.Lock()
+	m.closed = true
+	m.mu.Unlock()
+	m.Stop()
+}
+
+// Stop cancels the series in progress and waits for it.
 func (m *Manager) Stop() {
 	m.mu.Lock()
 	cancel, done := m.cancel, m.done
@@ -228,7 +279,7 @@ func (m *Manager) Stop() {
 	<-done
 }
 
-// wait blocks until the test in progress (if any) ends.
+// wait blocks until the series in progress (if any) ends.
 func (m *Manager) wait() {
 	m.mu.Lock()
 	done := m.done

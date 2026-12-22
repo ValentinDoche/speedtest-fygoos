@@ -35,7 +35,7 @@ func main() {
 	go m.Run(ctx)
 	err = gateway.Serve(ctx, speedtest.Handler(m, *prefix, *settings, gateway.FromSocket), *socket, *settings)
 	stop()
-	m.Stop()
+	m.Close()
 	if err != nil {
 		log.Fatal(err)
 	}

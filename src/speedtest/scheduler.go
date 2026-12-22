@@ -43,9 +43,11 @@ func (m *Manager) NextRunTime() time.Time {
 	return m.nextRun
 }
 
-// Run starts the automatic runs and the daily history pruning, until ctx
-// ends.
+// Run starts the automatic runs and the history pruning, until ctx ends. The
+// Manager is closed then.
 func (m *Manager) Run(ctx context.Context) {
+	// At once, even while this loop waits for an automatic run.
+	context.AfterFunc(ctx, m.Close)
 	prune := time.NewTicker(6 * time.Hour)
 	defer prune.Stop()
 	m.prune()
@@ -66,13 +68,13 @@ func (m *Manager) Run(ctx context.Context) {
 			if timer != nil {
 				timer.Stop()
 			}
-			m.Stop()
+			m.Close()
 			return
 		case <-m.wake:
 		case <-prune.C:
 			m.prune()
 		case <-fire:
-			m.auto(ctx, cfg)
+			m.auto(cfg)
 		}
 		if timer != nil {
 			timer.Stop()
@@ -86,37 +88,30 @@ func (m *Manager) prune() {
 	}
 }
 
-// auto runs the scheduled providers one after the other. A test already
-// running (started by hand) makes it skip this slot.
-func (m *Manager) auto(ctx context.Context, cfg Config) {
-	m.runList(ctx, cfg, Auto)
+// auto runs the scheduled providers and waits for them. Tests already running
+// (started by hand) make it skip this slot.
+func (m *Manager) auto(cfg Config) {
+	if err := m.startSeries(Auto, scheduled(cfg)...); err != nil {
+		log.Printf("automatic run skipped: %v", err)
+		return
+	}
+	m.wait()
 }
 
 // RunScheduleNow runs the scheduled providers now, in the background.
 func (m *Manager) RunScheduleNow() error {
-	m.mu.Lock()
-	busy := m.live.Running
-	m.mu.Unlock()
-	if busy {
-		return ErrBusy
-	}
-	go m.runList(context.Background(), m.Config(), Manual)
-	return nil
+	return m.startSeries(Manual, scheduled(m.Config())...)
 }
 
-func (m *Manager) runList(ctx context.Context, cfg Config, trigger string) {
+// scheduled lists the tests of one automatic run.
+func scheduled(cfg Config) []test {
 	providers := []string{cfg.Schedule.Provider}
 	if cfg.Schedule.Provider == Both {
 		providers = []string{Cloudflare, Iperf3}
 	}
+	var tests []test
 	for _, p := range providers {
-		if ctx.Err() != nil {
-			return
-		}
-		if err := m.Start(p, cfg.IperfServer, trigger); err != nil {
-			log.Printf("%s %s test skipped: %v", trigger, p, err)
-			return
-		}
-		m.wait()
+		tests = append(tests, test{provider: p, server: cfg.IperfServer})
 	}
+	return tests
 }
