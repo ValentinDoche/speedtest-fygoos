@@ -42,7 +42,8 @@
   var ui = {
     provider: null, server: null, error: "", busy: false, said: null, schedServer: null, scale: 1000,
     histProvider: "all", histDays: 30, history: null, historyKey: "", historyError: false, misses: 0, lastResultID: 0,
-    preview: "", copied: "", confirm: "", confirmTimer: null
+    preview: "", copied: "", confirm: "", confirmTimer: null,
+    list: null, custom: "" // server field: its open list ({ id, at }), the one being typed in
   };
 
   // ---------- Helpers ----------
@@ -98,6 +99,45 @@
   function sw(action, on, label, enabled) {
     return '<button type="button" class="switch" role="switch" aria-checked="' + !!on + '" aria-label="' + esc(label) +
       '" data-action="' + action + '"' + dis(enabled) + "></button>";
+  }
+
+  // serverField is a dropdown of the preset servers. Its last entry, Custom
+  // server, turns it into a text field that keeps the list at hand. id is the
+  // data-action of the field: "server" or "schedserver".
+  var CUSTOM = "Custom server…";
+  function typed(id, value) { return ui.custom === id || state.iperfPresets.indexOf(value) < 0; }
+  function serverField(id, value, enabled) {
+    if (enabled !== true && ui.list && ui.list.id === id) ui.list = null; // a test has started
+    var open = ui.list && ui.list.id === id, own = typed(id, value);
+    var combo = ' role="combobox" aria-label="iperf3 server" aria-haspopup="listbox" aria-expanded="' + !!open + '" data-combo="' + id + '"' +
+      (open ? ' aria-controls="servers" aria-activedescendant="server' + ui.list.at + '"' : "") + dis(enabled);
+    return '<div class="combo' + (open ? " open" : "") + '" data-key="combo-' + id + '">' + (own
+      ? '<input class="input" data-action="' + id + '" placeholder="host:port" autocomplete="off" spellcheck="false" value="' + esc(value) + '"' +
+        combo + (enabled === "wait" ? " readonly" : "") + '><button type="button" class="arrow" tabindex="-1" aria-label="Show servers" data-action="list" data-v="' + id + '"' + dis(enabled) + "></button>"
+      : '<button type="button" class="select" title="' + esc(value) + '" data-action="list" data-v="' + id + '"' + combo + '><span class="cut">' + esc(value) + "</span></button>") +
+      (open ? '<ul class="list" id="servers" role="listbox" aria-label="iperf3 server">' + state.iperfPresets.concat(CUSTOM).map(function (s, i, all) {
+        var last = i === all.length - 1, on = last ? own : !own && s === value;
+        return '<li class="opt' + (i === ui.list.at ? " at" : "") + (last ? " last" : "") + '" id="server' + i + '" role="option" aria-selected="' + on +
+          '" data-action="option" data-v="' + i + '"><span class="grow">' + esc(s) + "</span>" + (on ? icon("tick", 14, 2.4) : "") + "</li>";
+      }).join("") + "</ul>" : "") + "</div>";
+  }
+  function combo(id) { return document.querySelector('[data-combo="' + id + '"]'); }
+  function openList(id) {
+    var i = state.iperfPresets.indexOf(combo(id).value || combo(id).textContent);
+    ui.list = { id: id, at: i < 0 || ui.custom === id ? state.iperfPresets.length : i };
+    render();
+    combo(id).focus();
+  }
+  function closeList() { if (ui.list) { ui.list = null; render(); } }
+  function choose(i) {
+    var id = ui.list.id, v = state.iperfPresets[i];
+    ui.list = null;
+    ui.custom = v === undefined ? id : "";
+    if (v !== undefined && id === "server") ui.server = v;
+    else if (v !== undefined) { ui.schedServer = v; sched({ iperfServer: v }); }
+    render();
+    combo(id).focus();
+    if (v === undefined) combo(id).select();
   }
 
   // failure explains a failed test: where (phase), a few words (short) and a
@@ -395,9 +435,7 @@
 
     var edit = can(!ui.busy), free = can(!ui.busy && !running);
     var server = p === "iperf3"
-      ? '<input class="input" list="presets" data-action="server" aria-label="iperf3 server" placeholder="host:port" style="width:220px" value="' +
-        esc(ui.server) + '"' + dis(free) + (free === "wait" ? " readonly" : "") + '><datalist id="presets">' +
-        state.iperfPresets.map(function (s) { return '<option value="' + esc(s) + '">'; }).join("") + "</datalist>"
+      ? serverField("server", ui.server, free)
       : '<button type="button" class="btn" disabled title="Nearest Cloudflare site" style="min-width:150px">Auto</button>';
     var controls = '<div class="controls">' +
       seg("provider", [["cloudflare", "Cloudflare"], ["iperf3", "iperf3"]], p, "Provider", "lg", free) +
@@ -575,8 +613,7 @@
     var form = '<section class="card form' + (s.on ? "" : " off") + '">' +
       '<div class="row"><span class="k">Every</span>' + seg("every", state.intervals.map(function (m) { return [m, EVERY[m] || m + " min"]; }), s.every, "Interval", "", edit) + "</div>" +
       '<div class="row"><span class="k">Provider</span>' + seg("schedprovider", [["cloudflare", "Cloudflare"], ["iperf3", "iperf3"], ["both", "Both"]], s.provider, "Provider", "", edit) + "</div>" +
-      '<div class="row"><span class="k">iperf3 server</span><input class="input" list="presets" data-action="schedserver" aria-label="iperf3 server" style="width:260px" value="' +
-        esc(ui.schedServer === null ? s.iperfServer || c.iperfServer : ui.schedServer) + '"' + dis(edit) + '><datalist id="presets">' + state.iperfPresets.map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist></div>" +
+      '<div class="row"><span class="k">iperf3 server</span>' + serverField("schedserver", ui.schedServer === null ? s.iperfServer || c.iperfServer : ui.schedServer, edit) + "</div>" +
       '<div class="row"><span class="k">Quiet hours</span>' + sw("quiet", s.quietOn, "Quiet hours", edit) + hourSelect("quietfrom", s.quietFrom) +
         '<span class="muted">–</span>' + hourSelect("quietto", s.quietTo) + "</div>" +
       '<div class="row"><span class="k">Data</span><span class="num">' + perDay(s) + "</span></div>" +
@@ -680,6 +717,8 @@
     if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
     var a = el.getAttribute("data-action"), v = el.getAttribute("data-v");
     switch (a) {
+      case "list": if (ui.list) closeList(); else openList(v); break;
+      case "option": choose(+v); break;
       case "provider": ui.provider = v; ui.error = ""; render(); break;
       case "start":
         ui.scale = 100;
@@ -709,8 +748,46 @@
   });
   app.addEventListener("input", function (e) {
     var a = e.target.getAttribute("data-action");
-    if (a === "server") ui.server = e.target.value;
-    else if (a === "schedserver") ui.schedServer = e.target.value;
+    if (a !== "server" && a !== "schedserver") return;
+    if (a === "server") ui.server = e.target.value; else ui.schedServer = e.target.value;
+    ui.custom = a; // still a text field when what is typed becomes a preset
+    closeList();
+  });
+  // Keys of the server field. The focus stays on it: the list only shows where
+  // the arrows are (aria-activedescendant).
+  app.addEventListener("keydown", function (e) {
+    var id = e.target.getAttribute("data-combo"), k = e.key, last = state ? state.iperfPresets.length : 0, input = e.target.tagName === "INPUT";
+    if (!id || e.isComposing || e.target.getAttribute("aria-disabled") === "true") return;
+    var press = k === "Enter" || (k === " " && !input), move = k === "ArrowDown" || k === "ArrowUp";
+    if (!ui.list) {
+      if (!move && (input || !press)) return;
+      openList(id);
+    } else if (press) choose(ui.list.at);
+    else if (k === "Escape") closeList();
+    else if (move || (!input && (k === "Home" || k === "End"))) {
+      ui.list.at = k === "Home" ? 0 : k === "End" ? last : Math.min(last, Math.max(0, ui.list.at + (k === "ArrowDown" ? 1 : -1)));
+      render();
+    } else return;
+    e.preventDefault();
+  });
+  // Firefox clicks a button when Space is released, whatever keydown did.
+  app.addEventListener("keyup", function (e) { if (e.key === " " && e.target.matches("button[data-combo]")) e.preventDefault(); });
+  app.addEventListener("mousedown", function (e) { if (e.target.closest(".list, .arrow")) e.preventDefault(); }); // keep the focus
+  app.addEventListener("mouseover", function (e) {
+    var o = e.target.closest(".opt");
+    if (o && ui.list && ui.list.at !== +o.getAttribute("data-v")) { ui.list.at = +o.getAttribute("data-v"); render(); }
+  });
+  document.addEventListener("pointerdown", function (e) { if (!e.target.closest(".combo.open")) closeList(); });
+  app.addEventListener("focusout", function (e) {
+    var id = e.target.getAttribute("data-combo");
+    if (!id || !e.target.isConnected || (e.relatedTarget && e.relatedTarget.closest(".combo") === e.target.closest(".combo"))) return;
+    // Later: a change of the same field is handled first, and never inside render.
+    setTimeout(function () {
+      if (document.activeElement && document.activeElement.getAttribute("data-combo") === id && document.hasFocus()) return;
+      if (ui.list && ui.list.id === id) ui.list = null;
+      if (ui.custom === id) ui.custom = "";
+      render();
+    });
   });
   app.addEventListener("change", function (e) {
     var a = e.target.getAttribute("data-action"), v = e.target.value;
@@ -719,7 +796,7 @@
     else if (a === "keep") settings({ keepDays: +v });
     else if (a === "schedserver") sched({ iperfServer: v });
   });
-  window.addEventListener("hashchange", function () { ui.error = ""; ui.schedServer = null; ui.confirm = ""; if (page() === "metrics") loadPreview(); render(); });
+  window.addEventListener("hashchange", function () { ui.error = ""; ui.schedServer = null; ui.confirm = ""; ui.list = null; ui.custom = ""; if (page() === "metrics") loadPreview(); render(); });
   setInterval(function () { if (page() === "metrics") loadPreview(); }, 10000);
 
   watchTheme();

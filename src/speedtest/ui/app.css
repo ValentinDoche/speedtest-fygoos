@@ -69,6 +69,20 @@ svg { flex-shrink: 0; }
 .input, .select { height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); min-width: 0; }
 .select { appearance: none; padding-right: 32px; background-repeat: no-repeat; background-position: right 11px center; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235A6372' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
 .dark .select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23A0A8B6' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
+.combo { position: relative; width: 260px; min-width: 0; }
+.combo .select, .combo .input { display: block; width: 100%; text-align: left; }
+.combo .input { padding-right: 34px; }
+.combo .select > .cut { display: block; }
+.combo .select:hover:not(:disabled, [aria-disabled="true"]), .combo.open .select, .combo.open .input { border-color: var(--muted); }
+.combo [aria-disabled="true"], .combo :disabled { opacity: 0.55; cursor: default; }
+.combo .arrow { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 32px; padding: 0; border: 0; background: transparent; }
+.combo .arrow::after { content: ""; display: block; width: 6px; height: 6px; margin: -4px auto 0; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.list { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; min-width: 100%; margin: 0; padding: 4px; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); font-size: 13px; }
+.opt { display: flex; align-items: center; gap: 12px; height: 34px; padding: 0 10px; border-radius: 6px; white-space: nowrap; cursor: pointer; }
+.opt.at { background: var(--chip); }
+.opt[aria-selected="true"] { color: var(--accent-text); font-weight: 600; }
+.opt.last { position: relative; margin-top: 9px; }
+.opt.last::before { content: ""; position: absolute; top: -5px; left: 0; right: 0; border-top: 1px solid var(--line); }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--chip); color: var(--muted); }
 .chip.ok { background: var(--ok-soft); color: var(--ok); }
 .chip.now { background: var(--accent-soft); color: var(--accent-text); }
@@ -92,11 +106,14 @@ svg { flex-shrink: 0; }
 .gauge .big { font-size: 48px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
 .gauge .scale { position: absolute; bottom: 0; font-size: 12px; color: var(--muted); }
 .controls { align-self: stretch; margin: 0 -22px; padding: 14px 22px 10px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-.controls .input { flex: 1 1 0; max-width: 220px; padding: 0 8px; font-size: 13px; }
-.controls .input ~ .grow { display: none; }
+.controls .combo { flex: 1 1 0; max-width: 220px; }
+.controls .combo .select, .controls .combo .input { padding-left: 10px; font-size: 13px; }
+.controls .combo .select { padding-right: 28px; background-position: right 9px center; }
+.controls .combo ~ .grow { display: none; }
+.controls .list { top: auto; bottom: calc(100% + 6px); }
 .controls .primary { margin-left: auto; }
 .usage { width: 100%; font-size: 13px; line-height: 18px; text-align: right; color: var(--muted); }
-.controls .btn, .controls .input { height: 40px; }
+.controls .btn, .controls .select, .controls .input { height: 40px; }
 .stats { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
 .stat { flex: 1 1 0; min-height: 0; padding: 14px 20px; display: flex; align-items: center; gap: 16px; }
 .stat .v { font-size: 32px; font-weight: 700; letter-spacing: -0.01em; }
@@ -148,6 +165,7 @@ td.srv { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .runs .when { width: 104px; flex-shrink: 0; color: var(--muted); }
 .runs .chip { min-width: 72px; justify-content: center; }
 .off:not(.form), .form.off > .row:not(.keep) { opacity: 0.55; }
+.form.off > .row:has(.list) { opacity: 1; } /* else the list is see-through, under the next rows */
 
 /* Metrics */
 .mcol { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
