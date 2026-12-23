@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Speedtest – Metrics</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#2563EB}a:hover{color:#1D4ED8}
+.st{font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.st button{font:inherit;cursor:pointer}
+.st :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.st .card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-sizing:border-box}
+.st .lbl{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.st .btn{height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box}
+.st .seg{display:inline-flex;padding:3px;gap:2px;background:var(--bg);border:1px solid var(--line);border-radius:9px}
+.st .seg button{height:28px;padding:0 11px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-weight:500}
+.st .seg button[aria-pressed="true"]{background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.14)}
+.st .sw{width:44px;height:24px;flex-shrink:0;border:0;border-radius:12px;position:relative;background:var(--off);padding:0}
+.st .sw[aria-checked="true"]{background:var(--accent)}
+.st .sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#FFFFFF;transition:left .15s}
+.st .sw[aria-checked="true"]::after{left:23px}
+.st .mono{font-family:ui-monospace,"JetBrains Mono",Consolas,monospace;font-size:12.5px}
+.st .field{height:36px;flex-grow:1;min-width:0;display:flex;align-items:center;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-sizing:border-box;white-space:nowrap;overflow:hidden}
+.st .row{display:flex;align-items:center;gap:10px}
+</style>
+</helmet>
+<div class="st" style="width: 1100px; height: 596px; box-sizing: border-box; overflow: hidden; display: flex; background: var(--bg); color: var(--text); {{vars}}">
+<nav aria-label="Sections" style="width: 64px; flex-shrink: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 0; border-right: 1px solid var(--line); background: var(--card)">
+  <div style="height: 40px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Speedtest"><path d="M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0"></path></svg>
+  </div>
+  <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+    <a href="{{n.href}}" aria-label="{{n.label}}" title="{{n.label}}" aria-current="{{n.current}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; {{n.style}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{n.icon}}"></path></svg></a>
+  </sc-for>
+  <div style="flex-grow: 1"></div>
+  <span role="img" aria-label="Next auto run 18:00" title="Next auto run 18:00" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--ok)"><span style="width: 10px; height: 10px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px var(--okSoft)"></span></span>
+</nav>
+<div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column">
+<header style="height: 60px; flex-shrink: 0; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--line)">
+  <h1 style="margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.01em">Metrics</h1>
+  <div style="flex-grow: 1"></div>
+  <span id="ep-l" style="font-weight: 500">/metrics</span>
+  <button type="button" class="sw" role="switch" aria-checked="{{onAttr}}" aria-labelledby="ep-l" onClick="{{toggle}}"></button>
+</header>
+<div style="flex-grow: 1; min-height: 0; box-sizing: border-box; padding: 20px 24px; display: grid; grid-template-columns: 1fr 1.1fr; gap: 16px; {{bodyStyle}}">
+  <div style="display: flex; flex-direction: column; gap: 16px; min-height: 0">
+    <section class="card" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; flex-shrink: 0">
+      <div class="lbl">Endpoint</div>
+      <div class="row">
+        <span class="field mono">http://192.168.1.2:47900/metrics</span>
+        <button type="button" class="btn" aria-label="Copy URL" title="Copy" style="width: 36px; padding: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg></button>
+      </div>
+      <div class="row">
+        <span style="width: 64px; color: var(--muted)">Auth</span>
+        <div class="seg" role="group" aria-label="Auth">
+          <sc-for list="{{auths}}" as="a" hint-placeholder-count="2"><button type="button" aria-pressed="{{a.pressed}}" onClick="{{a.pick}}">{{a.name}}</button></sc-for>
+        </div>
+      </div>
+      <sc-if value="{{tokenOn}}" hint-placeholder-val="{{ true }}">
+        <div class="row">
+          <span style="width: 64px; color: var(--muted)">Token</span>
+          <span class="field mono" style="letter-spacing: .12em">••••••••••••••••</span>
+          <button type="button" class="btn" aria-label="Copy token" title="Copy" style="width: 36px; padding: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"></path></svg></button>
+          <button type="button" class="btn" aria-label="New token" title="New token" style="width: 36px; padding: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"></path></svg></button>
+        </div>
+      </sc-if>
+      <div class="row" style="font-size: 13px; color: var(--muted)">
+        <span style="width: 8px; height: 8px; border-radius: 50%; background: var(--ok)"></span>
+        <span class="num">Last scrape 12 s ago · 192.168.1.20</span>
+      </div>
+    </section>
+    <section class="card" style="flex-grow: 1; min-height: 0; padding: 14px 20px; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: center; justify-content: space-between">
+        <div class="lbl">prometheus.yml</div>
+        <button type="button" class="btn" style="height: 30px; padding: 0 10px; font-size: 13px">Copy</button>
+      </div>
+      <pre class="mono" style="margin: 0; flex-grow: 1; min-height: 0; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--bg); line-height: 1.6">- job_name: speedtest
+  scrape_interval: 5m
+  static_configs:
+    - targets: ['192.168.1.2:47900']</pre>
+    </section>
+  </div>
+
+  <section class="card" style="min-height: 0; padding: 14px 20px 16px; display: flex; flex-direction: column; gap: 8px">
+    <div class="lbl">Preview</div>
+    <pre class="mono" style="margin: 0; flex-grow: 1; min-height: 0; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--bg); line-height: 1.6; color: var(--text)"><span style="color: var(--muted)"># TYPE speedtest_download_bps gauge</span>
+speedtest_download_bps{provider="cloudflare"} 9.382e+08
+<span style="color: var(--muted)"># TYPE speedtest_upload_bps gauge</span>
+speedtest_upload_bps{provider="cloudflare"} 5.124e+08
+<span style="color: var(--muted)"># TYPE speedtest_ping_seconds gauge</span>
+speedtest_ping_seconds{provider="cloudflare"} 0.007
+<span style="color: var(--muted)"># TYPE speedtest_jitter_seconds gauge</span>
+speedtest_jitter_seconds{provider="cloudflare"} 0.0012
+<span style="color: var(--muted)"># TYPE speedtest_last_run_timestamp_seconds gauge</span>
+speedtest_last_run_timestamp_seconds 1797786120
+<span style="color: var(--muted)"># TYPE speedtest_runs_total counter</span>
+speedtest_runs_total{result="ok"} 123
+speedtest_runs_total{result="failed"} 1</pre>
+  </section>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1100,"height":596}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { on: true, auth: 'Token' }; }
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const T = dark
+      ? { bg: '#111318', card: '#1A1D24', line: '#2C313B', text: '#E8EAEE', muted: '#A0A8B6', accent: '#6B9BFF', accentText: '#A9C4FF', ok: '#4ADE80', okSoft: 'rgba(74,222,128,0.14)', off: '#3A3F4A', sel: 'rgba(107,155,255,0.14)' }
+      : { bg: '#F4F5F7', card: '#FFFFFF', line: '#E2E5EA', text: '#15181D', muted: '#5A6372', accent: '#2563EB', accentText: '#1D4ED8', ok: '#15803D', okSoft: '#E6F4EA', off: '#C9CED6', sel: '#EAF0FD' };
+    const vars = Object.keys(T).map((k) => `--${k}:${T[k]}`).join(';');
+    const items = [
+      ['Test', 'Main', 'Dark', 'M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0'],
+      ['History', 'History', 'DarkHistory', 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2'],
+      ['Schedule', 'Schedule', 'DarkSchedule', 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'],
+      ['Metrics', 'Metrics', 'DarkMetrics', 'M22 12h-4l-3 9L9 3l-3 9H2']
+    ];
+    const nav = items.map((n) => ({
+      label: n[0], icon: n[3], href: (dark ? n[2] : n[1]) + '.dc.html',
+      current: n[0] === 'Metrics' ? 'page' : 'false',
+      style: n[0] === 'Metrics' ? `background:${T.sel};color:${T.accentText}` : `color:${T.muted}`
+    }));
+    const { on, auth } = this.state;
+    return {
+      vars, nav,
+      onAttr: on ? 'true' : 'false',
+      toggle: () => this.setState({ on: !on }),
+      bodyStyle: on ? '' : 'opacity:.55',
+      auths: ['None', 'Token'].map((x) => ({ name: x, pressed: auth === x ? 'true' : 'false', pick: () => this.setState({ auth: x }) })),
+      tokenOn: auth === 'Token'
+    };
+  }
+}
+</script>
+</body>
+</html>

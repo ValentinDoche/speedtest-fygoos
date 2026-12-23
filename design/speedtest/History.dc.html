@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Speedtest – History</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#2563EB}a:hover{color:#1D4ED8}
+.st{font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.st button{font:inherit;cursor:pointer}
+.st :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.st .card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-sizing:border-box}
+.st .lbl{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.st .btn{height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box}
+.st .seg{display:inline-flex;padding:3px;gap:2px;background:var(--bg);border:1px solid var(--line);border-radius:9px}
+.st .seg button{height:28px;padding:0 11px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-weight:500}
+.st .seg button[aria-pressed="true"]{background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.14)}
+.st .num{font-variant-numeric:tabular-nums}
+.st .t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:13px}
+.st .t th,.st .t td{padding:0 16px;height:38px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+.st .t thead th{position:sticky;top:0;z-index:1;height:36px;background:var(--card);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.st .t tbody tr:last-child td,.st .t tbody tr:last-child th{border-bottom:0}
+@media (prefers-reduced-motion:no-preference){.st button{transition:background-color .15s,color .15s}}
+</style>
+</helmet>
+<div class="st" style="width: 1100px; height: 596px; box-sizing: border-box; overflow: hidden; display: flex; background: var(--bg); color: var(--text); {{vars}}">
+<nav aria-label="Sections" style="width: 64px; flex-shrink: 0; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 0; border-right: 1px solid var(--line); background: var(--card)">
+  <div style="height: 40px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Speedtest"><path d="M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0"></path></svg>
+  </div>
+  <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
+    <a href="{{n.href}}" aria-label="{{n.label}}" title="{{n.label}}" aria-current="{{n.current}}" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; {{n.style}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{n.icon}}"></path></svg></a>
+  </sc-for>
+  <div style="flex-grow: 1"></div>
+  <span role="img" aria-label="Next auto run 18:00" title="Next auto run 18:00" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--ok)"><span style="width: 10px; height: 10px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px var(--okSoft)"></span></span>
+</nav>
+<div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column">
+<header style="height: 60px; flex-shrink: 0; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--line)">
+  <h1 style="margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.01em">History</h1>
+  <div style="flex-grow: 1"></div>
+  <div class="seg" role="group" aria-label="Provider">
+    <sc-for list="{{provs}}" as="p" hint-placeholder-count="3"><button type="button" aria-pressed="{{p.pressed}}" onClick="{{p.pick}}">{{p.name}}</button></sc-for>
+  </div>
+  <div class="seg" role="group" aria-label="Range">
+    <sc-for list="{{ranges}}" as="r" hint-placeholder-count="3"><button type="button" aria-pressed="{{r.pressed}}" onClick="{{r.pick}}">{{r.name}}</button></sc-for>
+  </div>
+  <button type="button" class="btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"></path></svg>CSV</button>
+</header>
+<div style="flex-grow: 1; min-height: 0; box-sizing: border-box; padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
+  <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; flex-shrink: 0">
+    <sc-for list="{{kpis}}" as="k" hint-placeholder-count="4">
+      <section class="card" style="height: 72px; padding: 12px 18px; display: flex; flex-direction: column; justify-content: center">
+        <div class="lbl">{{k.name}}</div>
+        <div style="display: flex; align-items: baseline; gap: 6px"><span class="num" style="font-size: 24px; font-weight: 700; letter-spacing: -0.01em">{{k.value}}</span><span style="font-size: 13px; color: var(--muted); font-weight: 500">{{k.unit}}</span></div>
+      </section>
+    </sc-for>
+  </div>
+
+  <section class="card" style="height: 196px; flex-shrink: 0; padding: 14px 20px; display: flex; flex-direction: column; gap: 8px">
+    <div style="display: flex; align-items: center; gap: 18px; font-size: 13px; color: var(--muted)">
+      <span style="display: inline-flex; align-items: center; gap: 8px"><span style="width: 14px; height: 3px; border-radius: 2px; background: var(--accent)"></span>Download</span>
+      <span style="display: inline-flex; align-items: center; gap: 8px"><span style="width: 14px; height: 0; border-top: 3px dashed var(--up)"></span>Upload</span>
+      <div style="flex-grow: 1"></div>
+      <span>Mbps</span>
+    </div>
+    <svg viewBox="0 0 940 140" role="img" aria-label="Download and upload over the last 30 days" style="width: 100%; height: 140px" font-family="Inter,system-ui,sans-serif" font-size="11" fill="var(--muted)">
+      <path d="M40 10H940M40 35H940M40 60H940M40 85H940" stroke="var(--line)" stroke-width="1"></path>
+      <path d="M40 110H940M40 110v4M226.2 110v4M412.4 110v4M598.6 110v4M940 110v4" stroke="var(--muted)" stroke-width="1"></path>
+      <text x="32" y="14" text-anchor="end">1000</text>
+      <text x="32" y="39" text-anchor="end">750</text>
+      <text x="32" y="64" text-anchor="end">500</text>
+      <text x="32" y="89" text-anchor="end">250</text>
+      <text x="32" y="114" text-anchor="end">0</text>
+      <text x="40" y="130">Nov 21</text>
+      <text x="226.2" y="130" text-anchor="middle">Nov 28</text>
+      <text x="412.4" y="130" text-anchor="middle">Dec 5</text>
+      <text x="598.6" y="130" text-anchor="middle">Dec 12</text>
+      <text x="940" y="130" text-anchor="end">Dec 20</text>
+      <path d="{{downArea}}" fill="var(--accentSoft)"></path>
+      <path d="{{downPath}}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"></path>
+      <path d="{{upPath}}" fill="none" stroke="var(--up)" stroke-width="2" stroke-dasharray="6 4" stroke-linejoin="round"></path>
+      <circle cx="{{dipX}}" cy="{{dipY}}" r="4" fill="var(--card)" stroke="var(--bad)" stroke-width="2"></circle>
+      <text x="{{dipLabelX}}" y="{{dipY}}" dy="4" fill="var(--bad)" font-weight="600">312</text>
+    </svg>
+  </section>
+
+  <section class="card" style="flex-grow: 1; min-height: 0; overflow: auto">
+    <table class="t">
+      <thead>
+        <tr><th scope="col" style="width: 20%">Date</th><th scope="col" style="width: 12%">Provider</th><th scope="col" style="width: 22%">Server</th><th scope="col" style="width: 13%; text-align: right">Down</th><th scope="col" style="width: 13%; text-align: right">Up</th><th scope="col" style="width: 10%; text-align: right">Ping</th><th scope="col" style="width: 10%">Run</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="num">Dec 20 · 18:02</td><td>Cloudflare</td><td>Paris (CDG)</td><td class="num" style="text-align: right; font-weight: 600">938.2</td><td class="num" style="text-align: right; font-weight: 600">512.4</td><td class="num" style="text-align: right">7 ms</td><td style="color: var(--muted)">Manual</td></tr>
+        <tr><td class="num">Dec 20 · 12:00</td><td>Cloudflare</td><td>Paris (CDG)</td><td class="num" style="text-align: right; font-weight: 600">921.7</td><td class="num" style="text-align: right; font-weight: 600">498.0</td><td class="num" style="text-align: right">8 ms</td><td style="color: var(--muted)">Auto</td></tr>
+        <tr><td class="num">Dec 20 · 06:00</td><td>iperf3</td><td>bouygues.iperf.fr</td><td class="num" style="text-align: right; font-weight: 600">944.1</td><td class="num" style="text-align: right; font-weight: 600">520.6</td><td class="num" style="text-align: right">6 ms</td><td style="color: var(--muted)">Auto</td></tr>
+        <tr><td class="num">Dec 20 · 00:00</td><td>Cloudflare</td><td>Paris (CDG)</td><td class="num" style="text-align: right; font-weight: 600">902.3</td><td class="num" style="text-align: right; font-weight: 600">505.1</td><td class="num" style="text-align: right">8 ms</td><td style="color: var(--muted)">Auto</td></tr>
+        <tr><td class="num">Dec 19 · 18:00</td><td>Cloudflare</td><td>Marseille (MRS)</td><td class="num" style="text-align: right; font-weight: 600; color: var(--bad)">312.5</td><td class="num" style="text-align: right; font-weight: 600">488.9</td><td class="num" style="text-align: right">14 ms</td><td style="color: var(--muted)">Auto</td></tr>
+        <tr><td class="num">Dec 19 · 12:00</td><td>iperf3</td><td>bouygues.iperf.fr</td><td class="num" style="text-align: right; font-weight: 600">915.8</td><td class="num" style="text-align: right; font-weight: 600">511.2</td><td class="num" style="text-align: right">7 ms</td><td style="color: var(--muted)">Auto</td></tr>
+        <tr><td class="num">Dec 19 · 06:00</td><td>Cloudflare</td><td>Paris (CDG)</td><td class="num" style="text-align: right; font-weight: 600">930.4</td><td class="num" style="text-align: right; font-weight: 600">507.7</td><td class="num" style="text-align: right">7 ms</td><td style="color: var(--muted)">Auto</td></tr>
+        <tr><td class="num">Dec 19 · 00:00</td><td>Cloudflare</td><td>Paris (CDG)</td><td class="num" style="text-align: right; font-weight: 600">926.9</td><td class="num" style="text-align: right; font-weight: 600">502.3</td><td class="num" style="text-align: right">8 ms</td><td style="color: var(--muted)">Auto</td></tr>
+        <tr><td class="num">Dec 18 · 18:00</td><td>iperf3</td><td>bouygues.iperf.fr</td><td class="num" style="text-align: right; font-weight: 600">909.0</td><td class="num" style="text-align: right; font-weight: 600">515.8</td><td class="num" style="text-align: right">7 ms</td><td style="color: var(--muted)">Auto</td></tr>
+        <tr><td class="num">Dec 18 · 12:00</td><td>Cloudflare</td><td>Paris (CDG)</td><td class="num" style="text-align: right; font-weight: 600">933.6</td><td class="num" style="text-align: right; font-weight: 600">509.4</td><td class="num" style="text-align: right">7 ms</td><td style="color: var(--muted)">Auto</td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1100,"height":596}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { prov: 'All', range: '30d' }; }
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const T = dark
+      ? { bg: '#111318', card: '#1A1D24', line: '#2C313B', text: '#E8EAEE', muted: '#A0A8B6', accent: '#6B9BFF', accentText: '#A9C4FF', accentSoft: 'rgba(107,155,255,0.14)', up: '#F0A35C', ok: '#4ADE80', okSoft: 'rgba(74,222,128,0.14)', bad: '#F87171', sel: 'rgba(107,155,255,0.14)' }
+      : { bg: '#F4F5F7', card: '#FFFFFF', line: '#E2E5EA', text: '#15181D', muted: '#5A6372', accent: '#2563EB', accentText: '#1D4ED8', accentSoft: 'rgba(37,99,235,0.08)', up: '#C2620F', ok: '#15803D', okSoft: '#E6F4EA', bad: '#B91C1C', sel: '#EAF0FD' };
+    const vars = Object.keys(T).map((k) => `--${k}:${T[k]}`).join(';');
+    const items = [
+      ['Test', 'Main', 'Dark', 'M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0'],
+      ['History', 'History', 'DarkHistory', 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2'],
+      ['Schedule', 'Schedule', 'DarkSchedule', 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'],
+      ['Metrics', 'Metrics', 'DarkMetrics', 'M22 12h-4l-3 9L9 3l-3 9H2']
+    ];
+    const nav = items.map((n) => ({
+      label: n[0], icon: n[3], href: (dark ? n[2] : n[1]) + '.dc.html',
+      current: n[0] === 'History' ? 'page' : 'false',
+      style: n[0] === 'History' ? `background:${T.sel};color:${T.accentText}` : `color:${T.muted}`
+    }));
+    const seg = (list, key) => list.map((x) => ({ name: x, pressed: this.state[key] === x ? 'true' : 'false', pick: () => this.setState({ [key]: x }) }));
+    const down = [905, 918, 931, 912, 940, 926, 899, 921, 934, 910, 928, 945, 917, 903, 930, 922, 938, 911, 925, 919, 936, 908, 929, 312, 915, 930, 927, 909, 933, 938];
+    const up = [498, 505, 510, 495, 512, 503, 490, 506, 511, 499, 508, 515, 502, 494, 509, 504, 513, 497, 507, 501, 514, 496, 506, 489, 511, 508, 502, 516, 509, 512];
+    const X = (i) => (40 + i * 900 / 29).toFixed(1);
+    const Y = (v) => (110 - v / 10).toFixed(1);
+    const line = (a) => a.map((v, i) => (i ? 'L' : 'M') + X(i) + ' ' + Y(v)).join('');
+    const downPath = line(down);
+    return {
+      vars, nav,
+      provs: seg(['All', 'Cloudflare', 'iperf3'], 'prov'),
+      ranges: seg(['7d', '30d', '90d'], 'range'),
+      kpis: [
+        { name: 'Avg down', value: '897', unit: 'Mbps' },
+        { name: 'Avg up', value: '505', unit: 'Mbps' },
+        { name: 'Avg ping', value: '8', unit: 'ms' },
+        { name: 'Tests', value: '124', unit: '' }
+      ],
+      downPath, upPath: line(up),
+      downArea: downPath + 'L940 110L40 110Z',
+      dipX: X(23), dipY: Y(312), dipLabelX: (Number(X(23)) + 9).toFixed(1)
+    };
+  }
+}
+</script>
+</body>
+</html>
