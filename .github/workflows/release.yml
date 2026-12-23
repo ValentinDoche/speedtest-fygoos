@@ -94,7 +94,7 @@ jobs:
   # Install, upgrade and open it on a real FygoOS, in a throwaway VM.
   test-fygoos:
     needs: test
-    uses: ValentinDoche/openspeedtest-fygoos/.github/workflows/fygoos-test.yml@main
+    uses: ValentinDoche/ci-fygoos/.github/workflows/fygoos-test.yml@main
 
   release:
     needs: [test, test-arm64, test-fygoos]
@@ -149,7 +149,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          repository: ValentinDoche/openspeedtest-fygoos
+          repository: ValentinDoche/ci-fygoos
           path: .fygoos
 
       - uses: actions/download-artifact@v4

@@ -17,4 +17,4 @@ jobs:
       contents: write
       actions: write
       issues: write
-    uses: ValentinDoche/openspeedtest-fygoos/.github/workflows/gateway-update.yml@main
+    uses: ValentinDoche/ci-fygoos/.github/workflows/gateway-update.yml@main
