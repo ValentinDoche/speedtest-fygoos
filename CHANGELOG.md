@@ -37,6 +37,10 @@
 - Long IPv6 addresses stay in their card. ([60e1e06](https://github.com/ValentinDoche/speedtest-fygoos/commit/60e1e06))
 - Security headers are on every response. ([6c13d61](https://github.com/ValentinDoche/speedtest-fygoos/commit/6c13d61))
 
+### Core
+
+- gateway-fygoos 1.2.0: UID of the process connected to the socket. ([6b8730a](https://github.com/ValentinDoche/speedtest-fygoos/commit/6b8730a))
+
 ### CI/CD
 
 - Built with Go 1.27; a known vulnerability in the code blocks the release. ([990f648](https://github.com/ValentinDoche/speedtest-fygoos/commit/990f648))
