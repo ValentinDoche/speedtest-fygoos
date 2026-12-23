@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.2-1
+
+### Features
+
+- The iperf3 server field is a real dropdown that lists every preset, with a "Custom server…" entry to type another one. ([8166ccc](https://github.com/ValentinDoche/speedtest-fygoos/commit/8166ccc))
+
+### Fixes
+
+- The gauge moves smoothly instead of jumping twice a second, and pauses for one second between download and upload. ([a0e721d](https://github.com/ValentinDoche/speedtest-fygoos/commit/a0e721d))
+- The gauge ends on "Done", "Stopped" or "Failed" instead of a speed; the results stay in the cards. ([a0e721d](https://github.com/ValentinDoche/speedtest-fygoos/commit/a0e721d))
+
 ## 1.1.1-2
 
 
