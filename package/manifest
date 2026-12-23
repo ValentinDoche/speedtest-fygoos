@@ -1,5 +1,5 @@
 appname=speedtest
-version=1.1.0-1
+version=1.1.1-1
 display_name=Speedtest
 desc=<p>Test your NAS's internet speed (download, upload, ping) with Cloudflare or any iperf3 server, on demand or on a schedule, with a history and a Prometheus endpoint.</p><p><br><a href="https://github.com/ValentinDoche/speedtest-fygoos">Package repository</a></p>
 source=thirdparty
@@ -12,4 +12,4 @@ desktop_uidir=ui
 desktop_applaunchname=speedtest.main
 checkport=false
 ctl_stop=true
-changelog=Features: failed tests say why, own iperf3 server for automatic runs, data use shown. Fixes: damaged settings keep the history, Stop ends the whole run, failed Cloudflare transfers no longer pass, safer uninstall. Core: gateway-fygoos 1.2.0.
+changelog=Fixes: only the FygoOS window of an admin can run tests, change settings or see the metrics token. Local scripts that post to the app's socket without root are now refused.

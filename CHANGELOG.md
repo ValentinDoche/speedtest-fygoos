@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1-1
+
+### Fixes
+
+- Only the FygoOS window of an admin can run tests, change settings or see the metrics token: on the socket of the app, a request from another local user or without the admin header of FygoOS is refused. Local scripts that post to the socket without root no longer work. ([6d2b86e](https://github.com/ValentinDoche/speedtest-fygoos/commit/6d2b86e))
+
 ## 1.1.0-1
 
 ### Features
