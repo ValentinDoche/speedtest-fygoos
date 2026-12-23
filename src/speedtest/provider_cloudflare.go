@@ -129,8 +129,10 @@ func cfFailed(phase string, err error) error {
 }
 
 // direction measures the rate of transfer, repeated on every connection. It
-// fails at the third refused request, or when nothing was transferred, with
-// the first refusal (else the first error) as the cause.
+// fails at the third refused request, when nothing was transferred, or when a
+// request failed and none was accepted: the bytes counted then may never have
+// arrived. The cause is the first refusal, else the first error. On a slow
+// line no upload may finish in time: without a failure that is a result.
 func (p *CloudflareProvider) direction(ctx context.Context, c *http.Client,
 	transfer func(context.Context, *http.Client, *counter) error, live func(float64)) (float64, error) {
 	tctx, stop := context.WithCancel(ctx)
@@ -166,7 +168,7 @@ func (p *CloudflareProvider) direction(ctx context.Context, c *http.Client,
 		return 0, ctx.Err()
 	case refused >= cfMaxRefused:
 		return 0, refusal
-	case bps > 0:
+	case bps > 0 && (n.accepted.Load() || refusal == nil && first == nil):
 		return bps, nil
 	case refusal != nil:
 		return 0, refusal
@@ -280,6 +282,7 @@ func (p *CloudflareProvider) download(ctx context.Context, c *http.Client, n *co
 	if resp.StatusCode/100 != 2 {
 		return &httpError{resp.StatusCode}
 	}
+	n.accepted.Store(true)
 	_, err = io.Copy(n, resp.Body)
 	return err
 }
@@ -306,5 +309,6 @@ func (p *CloudflareProvider) upload(ctx context.Context, c *http.Client, n *coun
 		body.takeBack() // counted while it was sent
 		return &httpError{resp.StatusCode}
 	}
+	n.accepted.Store(true)
 	return nil
 }

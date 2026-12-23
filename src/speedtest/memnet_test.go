@@ -2,9 +2,12 @@ package speedtest
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -110,6 +113,9 @@ func (c memConn) Write(b []byte) (n int, err error) {
 		var m int
 		m, err = c.Conn.Write(part)
 		n, b = n+m, b[len(part):]
+	}
+	if errors.Is(err, io.ErrClosedPipe) { // as a socket says it
+		err = &net.OpError{Op: "write", Net: "tcp", Err: os.NewSyscallError("write", syscall.ECONNRESET)}
 	}
 	return n, err
 }

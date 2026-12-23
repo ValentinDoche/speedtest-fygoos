@@ -163,12 +163,78 @@ func TestCloudflareKeepsATestWithTwoRefusals(t *testing.T) {
 		f.down = func(n int, w http.ResponseWriter, _ *http.Request) bool { return n <= 2 && refuse(w) }
 		f.up = func(n int, w http.ResponseWriter, _ *http.Request) bool { return n <= 2 && refuse(w) }
 		p := newFakeCloudflare(t, f)
-		p.Duration = 1500 * time.Millisecond // refused connections wait 500 ms
+		p.Duration = 20 * time.Second // an upload takes 8 s
 		r, err := p.Run(context.Background(), "", noReport)
-		if err != nil || r.Down <= 0 || r.Up <= 0 {
+		if err != nil || !near(r.Down, 3*memBits) || !near(r.Up, 3*memBits) {
 			t.Fatalf("result = %+v, %v", r, err)
 		}
 	})
+}
+
+// readUpload reads size bytes of an upload, slower than the line when pause is
+// set, and tells whether it got them.
+func readUpload(r *http.Request, size int64, pause time.Duration) bool {
+	for size > 0 {
+		n, err := io.CopyN(io.Discard, r.Body, min(size, 16<<10))
+		if size -= n; err != nil {
+			return false
+		}
+		time.Sleep(pause)
+	}
+	return true
+}
+
+func TestCloudflareFailsWhenRefusalsComeWithNoFinishedUpload(t *testing.T) {
+	for refusals := 1; refusals < cfMaxRefused; refusals++ {
+		t.Run(strconv.Itoa(refusals), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := &fakeCloudflare{}
+				f.up = func(n int, w http.ResponseWriter, r *http.Request) bool {
+					if n <= refusals {
+						return refuse(w)
+					}
+					readUpload(r, cfUpBytes, 20*time.Millisecond)
+					return true
+				}
+				p := newFakeCloudflare(t, f)
+				p.Duration = 3 * time.Second
+				r, err := p.Run(context.Background(), "", noReport)
+				wantHTTP429(t, err)
+				wantFailure(t, err, CodeHTTPRefused, PhaseUpload)
+				if r.Up != 0 {
+					t.Errorf("up = %v", r.Up)
+				}
+				if n := int(f.ups.Load()); n <= refusals {
+					t.Errorf("%d uploads, want some after the refusals", n)
+				}
+			})
+		})
+	}
+}
+
+func TestCloudflareFailsWhenEveryUploadIsCutWithoutAnAnswer(t *testing.T) {
+	for name, size := range map[string]int64{"after 1 MB": 1_000_000, "after the whole body": cfUpBytes} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var cuts atomic.Int64
+				p := newFakeCloudflare(t, &fakeCloudflare{up: func(_ int, _ http.ResponseWriter, r *http.Request) bool {
+					if readUpload(r, size, 0) {
+						cuts.Add(1)
+					}
+					panic(http.ErrAbortHandler)
+				}})
+				p.Duration = 20 * time.Second
+				r, err := p.Run(context.Background(), "", noReport)
+				wantFailure(t, err, CodeNoNetwork, PhaseUpload)
+				if r.Up != 0 || !near(r.Down, 3*memBits) {
+					t.Errorf("down %v up %v, want the download only", r.Down, r.Up)
+				}
+				if cuts.Load() == 0 {
+					t.Error("no upload was cut")
+				}
+			})
+		})
+	}
 }
 
 func TestCloudflareCountsUploadsThatDoNotFinishOnASlowLine(t *testing.T) {

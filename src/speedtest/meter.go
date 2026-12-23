@@ -16,8 +16,9 @@ const (
 
 // counter counts bytes moved by the test streams.
 type counter struct {
-	n     atomic.Int64
-	taken atomic.Bool // some bytes were taken back
+	n        atomic.Int64
+	taken    atomic.Bool // some bytes were taken back
+	accepted atomic.Bool // the server accepted a transfer (2xx)
 }
 
 func (c *counter) Write(p []byte) (int, error) { c.n.Add(int64(len(p))); return len(p), nil }
