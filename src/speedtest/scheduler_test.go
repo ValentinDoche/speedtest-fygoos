@@ -2,15 +2,18 @@ package speedtest
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
-	_ "time/tzdata" // Europe/Paris on every machine
+	_ "time/tzdata" // the same zones on every machine
 )
 
-func paris(t *testing.T) *time.Location {
+func paris(t *testing.T) *time.Location { return zone(t, "Europe/Paris") }
+
+func zone(t *testing.T, name string) *time.Location {
 	t.Helper()
-	loc, err := time.LoadLocation("Europe/Paris")
+	loc, err := time.LoadLocation(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,27 +90,78 @@ func TestSlotsStayOnTheClockWhenItGoesBack(t *testing.T) {
 	wantSlots(t, slots(start, end, daily), "25 06:00 CET")
 }
 
-func TestEveryScheduleHasANextRunOutsideTheQuietHours(t *testing.T) {
-	loc := paris(t)
-	hours := []int{0, 1, 2, 3, 4, 7, 12, 22, 23} // the clock changes between 1:00 and 3:00
-	for _, day := range []time.Time{
-		time.Date(2026, 3, 28, 12, 0, 0, 0, loc), time.Date(2026, 10, 24, 12, 0, 0, 0, loc), time.Date(2026, 12, 20, 12, 0, 0, 0, loc),
+func TestASlotTheClockSkipsRunsAtTheChange(t *testing.T) {
+	for _, c := range []struct {
+		zone          string
+		start         time.Time // the evening before, read in the zone
+		every, length int       // minutes
+		want          []string
+	}{
+		// 6 September 2026: 0:00 becomes 1:00.
+		{"America/Santiago", time.Date(2026, 9, 5, 20, 0, 0, 0, time.UTC), 1440, 48 * 60, []string{"06 01:00 -03", "07 00:00 -03"}},
+		{"America/Santiago", time.Date(2026, 9, 5, 22, 30, 0, 0, time.UTC), 60, 4 * 60, []string{"05 23:00 -04", "06 01:00 -03", "06 02:00 -03", "06 03:00 -03"}},
+		// 8 March 2026: 2:00 becomes 3:00.
+		{"America/New_York", time.Date(2026, 3, 8, 0, 45, 0, 0, time.UTC), 30, 150, []string{"08 01:00 EST", "08 01:30 EST", "08 03:00 EDT", "08 03:30 EDT", "08 04:00 EDT"}},
+		// 4 October 2026: 2:00 becomes 2:30.
+		{"Australia/Lord_Howe", time.Date(2026, 10, 4, 0, 30, 0, 0, time.UTC), 60, 3 * 60, []string{"04 01:00 +1030", "04 02:30 +11", "04 03:00 +11"}},
 	} {
-		for _, every := range Intervals {
-			for _, from := range hours {
-				for _, to := range hours {
-					s := Schedule{On: true, Every: every, QuietOn: true, QuietFrom: from, QuietTo: to}
-					now := day
-					for range 4 {
-						next := NextRun(now, s)
-						if !next.After(now) || inQuiet(s, next.Hour()) || next.Sub(now) > 50*time.Hour {
-							t.Fatalf("%+v: after %v comes %v", s, now, next)
+		loc := zone(t, c.zone)
+		start := time.Date(c.start.Year(), c.start.Month(), c.start.Day(), c.start.Hour(), c.start.Minute(), 0, 0, loc)
+		wantSlots(t, slots(start, start.Add(time.Duration(c.length)*time.Minute), Schedule{On: true, Every: c.every}), c.want...)
+	}
+}
+
+func TestEveryScheduleRunsEveryDayOutsideTheQuietHours(t *testing.T) {
+	hours := []int{0, 1, 2, 3, 4, 7, 12, 22, 23} // the clock changes between 23:00 and 3:00
+	for name, days := range map[string][]string{ // the clock changes, and an ordinary day
+		"Europe/Paris":        {"2026-03-29", "2026-10-25", "2026-12-20"},
+		"America/New_York":    {"2026-03-08", "2026-11-01"},
+		"America/Santiago":    {"2026-09-06", "2026-04-04", "2026-04-05"},
+		"Australia/Lord_Howe": {"2026-10-04", "2026-04-05"}, // by 30 minutes
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			loc := zone(t, name)
+			for _, date := range days {
+				noon, err := time.ParseInLocation("2006-01-02 15:04", date+" 12:00", loc)
+				if err != nil {
+					t.Fatal(err)
+				}
+				onDay := func(at time.Time) bool { return at.Format(time.DateOnly) == date }
+				before := noon.Add(-14 * time.Hour) // on the eve
+				var clock []int                     // the hours this day has
+				for at := before; at.Before(noon.AddDate(0, 0, 1)); at = at.Add(30 * time.Minute) {
+					if onDay(at) {
+						clock = append(clock, at.Hour())
+					}
+				}
+				for _, every := range Intervals {
+					for _, from := range hours {
+						for _, to := range hours {
+							s := Schedule{On: true, Every: every, QuietOn: true, QuietFrom: from, QuietTo: to}
+							runs := 0
+							for now := before; ; {
+								next := NextRun(now, s)
+								if !next.After(now) || inQuiet(s, next.Hour()) || next.Sub(now) > 50*time.Hour {
+									t.Fatalf("%s, %+v: after %v comes %v", name, s, now, next)
+								}
+								if onDay(next) {
+									runs++
+								}
+								if next.After(noon) || runs > 1 {
+									break
+								}
+								now = next
+							}
+							// None only when the clock skips all the allowed hours.
+							if runs == 0 && slices.ContainsFunc(clock, func(h int) bool { return !inQuiet(s, h) }) {
+								t.Fatalf("%s, %+v: no run on %s", name, s, date)
+							}
 						}
-						now = next
 					}
 				}
 			}
-		}
+		})
 	}
 }
 

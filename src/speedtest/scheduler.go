@@ -34,9 +34,7 @@ func NextRun(now time.Time, s Schedule) time.Time {
 	}
 	for d := 0; d < 3; d++ {
 		// at is a time of that day on the clock, whatever the clock changes.
-		at := func(min int) time.Time {
-			return time.Date(now.Year(), now.Month(), now.Day()+d, 0, min, 0, 0, now.Location())
-		}
+		at := func(min int) time.Time { return onClock(now, d, min) }
 		allowed := false
 		for min := 0; min < 24*60; min += s.Every {
 			if t := at(min); !inQuiet(s, t.Hour()) {
@@ -49,6 +47,27 @@ func NextRun(now time.Time, s Schedule) time.Time {
 		}
 	}
 	return next
+}
+
+// onClock is the time min minutes after 0:00 on the clock, d days after now's
+// day. When the clock skips that time (it goes forward), it is the moment of
+// the change, the first one after it: time.Date alone may give an earlier
+// time, even on the day before.
+func onClock(now time.Time, d, min int) time.Time {
+	date := func(loc *time.Location) time.Time {
+		return time.Date(now.Year(), now.Month(), now.Day()+d, 0, min, 0, 0, loc)
+	}
+	t := date(now.Location())
+	want := date(time.UTC)
+	got := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, time.UTC)
+	from, to := t.ZoneBounds()
+	switch {
+	case got.Before(want) && !to.IsZero():
+		return to
+	case got.After(want) && !from.IsZero():
+		return from
+	}
+	return t
 }
 
 // NextRunTime is the time of the next automatic run (zero if none).
