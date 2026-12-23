@@ -1,9 +1,17 @@
 #!/bin/bash
 . "$(dirname "$0")/common"
 
+# End process $1: asked first, killed after 5 s.
+end() {
+  kill -TERM "$1" 2>/dev/null
+  for _ in 1 2 3 4 5; do kill -0 "$1" 2>/dev/null || break; sleep 1; done
+  kill -KILL "$1" 2>/dev/null
+  rm -f "${PID_FILE}"
+}
+
 start() {
   server_pid >/dev/null && return 0
-  local bin data; bin="$(server_bin)"
+  local bin data pid; bin="$(server_bin)"
   [ -x "$bin" ] || fail "Unsupported architecture: $(uname -m)."
   mkdir -p "${TRIM_PKGVAR}"
   # Left by a server that was killed or by a power cut: it would look started.
@@ -14,21 +22,21 @@ start() {
   [ "$data" != "${TRIM_PKGVAR}" ] || export SPEEDTEST_DATA_FALLBACK=1
   nohup "$bin" -socket "${TRIM_APPDEST}/app.sock" -prefix /app/speedtest \
     -settings "${SETTINGS}" -data "$data" >> "${LOG_FILE}" 2>&1 &
-  echo $! > "${PID_FILE}"
+  pid=$!
+  echo "$pid" > "${PID_FILE}"
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     [ -S "${TRIM_APPDEST}/app.sock" ] && server_pid >/dev/null && return 0
-    kill -0 "$(cat "${PID_FILE}")" 2>/dev/null || break
+    kill -0 "$pid" 2>/dev/null || { pid=""; break; }
     sleep 1
   done
+  # Alive without its socket: status would call it started.
+  [ -z "$pid" ] || end "$pid"
   fail "The server did not start. See ${LOG_FILE}."
 }
 
 stop() {
   local pid; pid="$(server_pid)" || { rm -f "${PID_FILE}"; return 0; }
-  kill -TERM "$pid"
-  for _ in 1 2 3 4 5; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-  kill -KILL "$pid" 2>/dev/null
-  rm -f "${PID_FILE}"
+  end "$pid"
 }
 
 case "$1" in

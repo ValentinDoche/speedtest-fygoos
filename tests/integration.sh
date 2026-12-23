@@ -160,6 +160,28 @@ mv "$bin" "$W/server" && printf '#!/bin/sh\nexit 1\n' > "$bin" && chmod +x "$bin
 check "stale socket, server that exits: start fails" 1 "$(cmd main start)"
 mv -f "$W/server" "$bin"
 
+# A server that lives but never opens its socket, here stuck on a history that
+# is a pipe nobody writes to: a failed start leaves nothing behind.
+mv "$W/share/$SHARE/results.jsonl" "$W/results.bak" && mkfifo "$W/share/$SHARE/results.jsonl"
+bash "$W/pkg/cmd/main" start >/dev/null 2>&1 &
+starting=$!
+sleep 3
+stuck="$(cat "$W/var/server.pid")"
+check "server without a socket: running during the start" yes "$([ ! -e "$W/app/app.sock" ] && kill -0 "$stuck" 2>/dev/null && echo yes || echo no)"
+wait "$starting"
+check "server without a socket: start fails" 1 "$?"
+check "server without a socket: stopped" no "$(kill -0 "$stuck" 2>/dev/null && echo yes || echo no)"
+check "server without a socket: status" 3 "$(cmd main status)"
+rm -f "$W/share/$SHARE/results.jsonl" && mv "$W/results.bak" "$W/share/$SHARE/results.jsonl"
+
+# The path of the shared folder may end with a slash.
+r="$(TRIM_DATA_SHARE_PATHS="$W/share/$SHARE/" bash "$W/pkg/cmd/main" start 2>"$W/stderr" >/dev/null; echo $?)"
+check "shared folder with a final slash: start" 0 "$r"
+check "shared folder with a final slash: no message" 0 "$(grep -c 'shared folder not found' "$W/stderr")"
+sleep 2
+check "shared folder with a final slash: its history" 2 "$(get 'api/history?days=0' | grep -o '"id":' | wc -l)"
+check "stop after it" 0 "$(cmd main stop)"
+
 # Without the shared folder the data goes to the app folder, with a warning.
 r="$(TRIM_DATA_SHARE_PATHS="$W/missing/$SHARE" bash "$W/pkg/cmd/main" start 2>"$W/stderr" >/dev/null; echo $?)"
 check "start without the shared folder" 0 "$r"

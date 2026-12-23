@@ -32,6 +32,7 @@ data_dir() {
   IFS=: read -ra shares <<< "${TRIM_DATA_SHARE_PATHS:-}"
   for d in "${shares[@]}" \
     "/var/apps/${TRIM_APPNAME:-speedtest}/shares/Speedtest" "/var/apps/${TRIM_APPNAME:-speedtest}/share/Speedtest"; do
+    d="${d%/}"
     case "$d" in */Speedtest) [ -d "$d" ] && { echo "$d"; return; } ;; esac
   done
   echo "Speedtest shared folder not found, using the app folder: ${TRIM_PKGVAR}" >&2
