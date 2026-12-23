@@ -335,6 +335,7 @@ func (p *Iperf3Provider) session(ctx context.Context, addr string, reverse bool,
 				if end < elapsed/2 || end > elapsed*2 {
 					end = elapsed // missing or absurd
 				}
+				bps = 0 // nothing received: ErrNoData, whatever we sent
 				if sum > 0 && end > 0 {
 					bps = float64(sum) * 8 / end
 				}

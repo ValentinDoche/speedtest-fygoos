@@ -21,6 +21,7 @@ type fakeIperf struct {
 	quitAt  byte                       // closes the connection instead of sending this state
 	endTime func(real float64) float64 // end_time sent in the results
 	sent    func(bytes int64)          // told the byte count sent in the results
+	noBytes bool                       // says in the results that it received nothing
 
 	addr     string
 	received atomic.Int64 // upload bytes of the last test
@@ -158,6 +159,9 @@ func (f *fakeIperf) serve(c net.Conn, streams chan net.Conn) {
 		return
 	}
 	bytes := f.received.Load()
+	if f.noBytes {
+		bytes = 0
+	}
 	if f.sent != nil {
 		f.sent(bytes)
 	}
@@ -345,6 +349,17 @@ func TestIperf3UsesAPlausibleDurationFromTheServer(t *testing.T) {
 		}
 		if want := bits / end; r.Up < want*0.999 || r.Up > want*1.001 {
 			t.Fatalf("up = %v, want %v", r.Up, want)
+		}
+	})
+}
+
+func TestIperf3FailsWhenTheServerReceivedNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := startFakeIperf(t, &fakeIperf{noBytes: true})
+		r, err := shortIperf(t, nil).Run(context.Background(), f.addr, noReport)
+		wantFailure(t, err, CodeNoData, PhaseUpload)
+		if !errors.Is(err, ErrNoData) || r.Up != 0 || !near(r.Down, 2*memBits) {
+			t.Errorf("result = %+v, %v, want the download only", r, err)
 		}
 	})
 }
