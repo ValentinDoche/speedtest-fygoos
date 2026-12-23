@@ -36,6 +36,14 @@
 - The page keeps the focus and the clicks while it updates. ([f954333](https://github.com/ValentinDoche/speedtest-fygoos/commit/f954333))
 - Long IPv6 addresses stay in their card. ([60e1e06](https://github.com/ValentinDoche/speedtest-fygoos/commit/60e1e06))
 - Security headers are on every response. ([6c13d61](https://github.com/ValentinDoche/speedtest-fygoos/commit/6c13d61))
+- Settings that lost their history or metrics token entry no longer delete old results or open the metrics. ([688dd62](https://github.com/ValentinDoche/speedtest-fygoos/commit/688dd62))
+- Automatic runs take place on the day the clock goes forward in every time zone. ([89a9038](https://github.com/ValentinDoche/speedtest-fygoos/commit/89a9038))
+- A Cloudflare test whose transfers all failed is no longer shown as a success. ([9b8b055](https://github.com/ValentinDoche/speedtest-fygoos/commit/9b8b055))
+- An iperf3 upload that never reached the server is no longer shown as a success. ([90c6a1f](https://github.com/ValentinDoche/speedtest-fygoos/commit/90c6a1f))
+- A slow disk no longer freezes the page and the test while settings are saved. ([d2f51ac](https://github.com/ValentinDoche/speedtest-fygoos/commit/d2f51ac))
+- A start that fails no longer leaves a server running. ([4d54b45](https://github.com/ValentinDoche/speedtest-fygoos/commit/4d54b45))
+- The shared folder is found when its path ends with a slash. ([4d54b45](https://github.com/ValentinDoche/speedtest-fygoos/commit/4d54b45))
+- A double-click on Start no longer stops the test. ([5b64306](https://github.com/ValentinDoche/speedtest-fygoos/commit/5b64306))
 
 ### Core
 
