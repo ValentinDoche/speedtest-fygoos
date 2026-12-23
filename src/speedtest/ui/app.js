@@ -299,11 +299,13 @@
     }
     var p = page();
     if (p === "history") loadHistory();
+    var moves = follow();
     var body = { test: testPage, history: historyPage, schedule: schedulePage, metrics: metricsPage }[p]();
     var t = document.createElement("template");
     t.innerHTML = side(p) + '<div class="main" data-key="' + p + '">' + body + "</div>";
     sync(app, t.content, reset);
     if (p === "history") drawChart();
+    if (moves) animate();
     announce();
   }
 
@@ -379,21 +381,80 @@
   }
 
   // ---------- Test ----------
+  // No margin: a 1 Gbps line, at 950 Mbps for a moment, stays on the 1 Gbps dial.
   function niceScale(v) {
     var steps = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 100000];
-    for (var i = 0; i < steps.length; i++) if (v <= steps[i] * 0.95) return steps[i];
+    for (var i = 0; i < steps.length; i++) if (v <= steps[i]) return steps[i];
     return steps[steps.length - 1];
   }
   // series: which test of an automatic run is in progress, "" for a single test.
   function series(live) {
     return live.total > 1 ? "Test " + live.index + " of " + live.total + " · " + NAMES[live.provider] : "";
   }
+  // The gauge moves towards the last rate of the server on every frame, instead
+  // of jumping at each answer. Between download and upload it pauses: the
+  // download result stays (HOLD), falls to zero (FALL), then the label says
+  // Upload for a moment (REST) before the upload moves. Only the display waits:
+  // the test goes on meanwhile. rate and pct are what is on screen.
+  var HOLD = 450, FALL = 350, REST = 200;
+  var EASE = 250, FAST = 60; // ms to cover 63 % of the way: to a new rate, in the pause and at the end
+  var still = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  var gauge = { test: "", phase: "", since: 0, paused: false, elapsed: 0, rate: 0, pct: 0, up: false, last: 0, frame: 0 };
+  // follow moves the gauge to where it is now and tells whether it still moves.
+  function follow() {
+    var g = gauge, live = state.live, now = performance.now(), dt = g.frame ? now - g.last : 0;
+    var test = live.running ? live.provider + ":" + (live.index || 0) : "", phase = live.running ? live.phase : "";
+    var pause = -1; // ms since the pause started
+    g.last = now;
+    if (test && test === g.test && phase === "upload" && (g.phase === "download" || g.since)) {
+      if (!g.since) g.since = now;
+      pause = now - g.since;
+      if (pause < HOLD + FALL) phase = "download";
+      else if (pause >= HOLD + FALL + REST) { g.since = 0; pause = -1; }
+    } else g.since = 0;
+    var moving = phase === "download" || phase === "upload";
+    if (g.test !== test || g.phase !== phase) {
+      g.test = test; g.phase = phase;
+      if (moving) { g.rate = g.pct = 0; g.up = phase === "upload"; }
+    }
+    g.paused = pause >= 0;
+    if (!g.paused || phase === "upload") g.elapsed = live.elapsed;
+    var target = !moving || pause >= HOLD ? 0 : pause >= 0 ? live.partial.down : live.rate;
+    if (moving && target / 1e6 > ui.scale) ui.scale = niceScale(target / 1e6);
+    var pct = Math.min(100, target / 1e4 / ui.scale);
+    var k = still.matches || page() !== "test" ? 1 : 1 - Math.exp(-dt / (target && pause < 0 ? EASE : FAST));
+    g.rate += (target - g.rate) * k;
+    g.pct += (pct - g.pct) * k;
+    if (target ? Math.abs(g.pct - pct) < 0.05 && Math.abs(g.rate - target) <= target / 1e4 : g.pct < 0.5) { g.rate = target; g.pct = pct; }
+    return pause >= 0 || g.rate !== target || g.pct !== pct;
+  }
+  // animate draws the frames between two renders, while something moves.
+  function animate() {
+    if (gauge.frame || page() !== "test") return;
+    gauge.frame = requestAnimationFrame(function () {
+      var phase = gauge.phase, more = follow();
+      gauge.frame = 0;
+      if (gauge.phase !== phase) { render(); return; }
+      var arc = document.getElementById("arc");
+      if (!arc) return;
+      arc.setAttribute("stroke-dasharray", dash());
+      arc.setAttribute("visibility", gauge.pct ? "visible" : "hidden");
+      if (phase === "download" || phase === "upload") {
+        document.getElementById("rate").textContent = mbps(gauge.rate);
+        var card = document.getElementById("live");
+        if (card) card.textContent = mbps(gauge.rate);
+      }
+      if (more) animate();
+    });
+  }
+  function dash() { return gauge.pct.toFixed(2) + " 200"; }
+
   function testPage() {
     var live = state.live, running = live.running, p = running ? live.provider : ui.provider;
     // Stopped: the values measured so far stay, though they are not saved.
     var part = live.partial || {}, stopped = !running && live.stopped && (live.provider || part.provider) === p;
     var last = state.last[p], shown = running || stopped ? part : (last || null);
-    var phase = running ? live.phase : "done";
+    var phase = running ? gauge.phase : "done"; // the live one, but for the pause
     var order = ["ping", "download", "upload"], at = order.indexOf(phase);
     var measured = shown ? [shown.ping, shown.down, shown.up] : [];
 
@@ -410,7 +471,7 @@
       return '<span class="chip ' + st + '">' + icon(ic, 12, 2.6) + s.charAt(0).toUpperCase() + s.slice(1) + "</span>";
     }).join("");
     var status;
-    if (running) status = phase.charAt(0).toUpperCase() + phase.slice(1) + " · " + Math.floor(live.elapsed) + " s";
+    if (running) status = phase.charAt(0).toUpperCase() + phase.slice(1) + " · " + Math.floor(gauge.elapsed) + " s";
     else if (stopped) status = "Stopped · not saved";
     else if (shown && shown.error) status = '<span class="bad">Failed · ' + short(shown.time) + "</span>";
     else if (shown) status = "Done · " + short(shown.time);
@@ -420,17 +481,14 @@
     note = note ? '<div class="note muted">' + esc(note) + "</div>"
       : !running && !stopped && shown && shown.error ? '<div class="note bad" title="' + esc(failure(shown).text + " (" + shown.error + ")") + '">' + esc(failure(shown).text) + "</div>" : "";
 
-    // Gauge: live rate during download/upload, else the download result.
-    var value = 0, name = "Download";
-    if (running && (phase === "download" || phase === "upload")) { value = live.rate; name = phase === "upload" ? "Upload" : "Download"; }
-    else if (running) { name = "Ping"; }
-    else if (shown && (stopped || !shown.error)) value = shown.down;
-    var mb = value / 1e6;
-    if (!running) ui.scale = niceScale(Math.max(mb, 100));
-    else if (mb > ui.scale * 0.95) ui.scale = niceScale(mb);
-    var pct = Math.min(100, (mb / ui.scale) * 100);
-    var big = running && phase === "ping" ? "—" : value ? mbps(value) : "—";
-    var color = name === "Upload" ? "var(--up)" : "var(--accent)";
+    // Gauge: the live rate during download/upload, else how the test ended. The
+    // results are in the cards.
+    var moving = phase === "download" || phase === "upload";
+    var name = phase === "upload" ? "Upload" : phase === "ping" ? "Ping" : "Download";
+    var end = running || !shown ? "" : stopped ? "Stopped" : shown.error ? "Failed" : "Done";
+    if (!running) ui.scale = niceScale(Math.max(shown && (stopped || !shown.error) ? shown.down / 1e6 : 0, 100));
+    var big = end || (moving ? mbps(gauge.rate) : "—");
+    var color = gauge.up ? "var(--up)" : "var(--accent)";
     var scale = ui.scale >= 1000 ? ui.scale / 1000 + " Gbps" : ui.scale + " Mbps";
 
     var edit = can(!ui.busy), free = can(!ui.busy && !running);
@@ -445,25 +503,26 @@
         : '<button type="button" class="btn primary" data-action="start" style="min-width:120px"' + dis(edit) + ">Start</button>") +
       '<div class="usage">Uses your full line for about 20 s. ' + (perRun(p) ? "About " + size(perRun(p)) + " per run." : "About 2.5 GB at 1 Gbps.") + "</div></div>";
 
-    var gauge = '<div class="gauge"><svg width="300" height="262" viewBox="0 0 300 262" role="img" aria-label="' +
-      esc(name + " " + big + " Mbps") + '"><path d="' + ARC + '" fill="none" stroke="var(--track)" stroke-width="16" stroke-linecap="round"></path>' +
-      (pct > 0 ? '<path d="' + ARC + '" fill="none" stroke="' + color + '" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="' +
-        pct.toFixed(1) + ' 100"></path>' : "") +
-      '</svg><div class="val"><div class="big num">' + big + '</div><div class="muted" style="margin-top:6px;font-weight:500">' +
-      (name === "Ping" ? "Ping" : "Mbps · " + name) + "</div></div>" +
+    var dial = '<div class="gauge"><svg width="300" height="262" viewBox="0 0 300 262" role="img" aria-label="' +
+      esc(end || (moving ? name + " " + big + " Mbps" : name)) + '"><path d="' + ARC + '" fill="none" stroke="var(--track)" stroke-width="16" stroke-linecap="round"></path>' +
+      '<path id="arc" d="' + ARC + '" fill="none" stroke="' + color + '" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="' +
+      dash() + '" visibility="' + (gauge.pct ? "visible" : "hidden") + '"></path></svg><div class="val' + (end ? " end" : "") + '"><div class="big num" id="rate">' + big + "</div>" +
+      (end ? "" : '<div class="muted" style="margin-top:6px;font-weight:500">' + (name === "Ping" ? "Ping" : "Mbps · " + name) + "</div>") + "</div>" +
       '<span class="scale num" style="left:44px">0</span><span class="scale num" style="right:30px">' + scale + "</span></div>";
 
     function stat(kind, label, v, unit) {
       var has = v !== null && v !== undefined && v !== 0;
       return '<section class="card stat"><span class="tint ' + kind + '">' + icon(kind, 22, 2) + "</span><div>" +
-        '<div class="lbl">' + label + '</div><div><span class="v num' + (has ? "" : " wait") + '">' + (has ? v : "—") +
+        '<div class="lbl">' + label + '</div><div><span class="v num' + (has ? "" : " wait") + '"' + (label.toLowerCase() === moved ? ' id="live"' : "") + ">" + (has ? v : "—") +
         '</span><span class="u">' + unit + "</span></div></div></section>";
     }
     var d = shown || {}, site = (running ? live.server : d.server) || "";
     if (site && p === "cloudflare") site = "Cloudflare · " + site;
     var downV = d.down ? mbps(d.down) : null, upV = d.up ? mbps(d.up) : null;
-    if (running && phase === "download" && live.rate) downV = mbps(live.rate);
-    if (running && phase === "upload" && live.rate) upV = mbps(live.rate);
+    // The card of the direction in progress follows the gauge.
+    var moved = moving && !gauge.paused && live.rate ? phase : "";
+    if (moved === "download") downV = mbps(gauge.rate);
+    if (moved === "upload") upV = mbps(gauge.rate);
     var stats = '<div class="stats">' + stat("down", "Download", downV, "Mbps") + stat("up", "Upload", upV, "Mbps") +
       '<section class="card stat pingcard"><div style="display:flex;align-items:center;gap:16px"><span class="tint ping">' + icon("metrics", 22, 2) +
       '</span><div><div class="lbl">Ping</div><div><span class="v num' + (d.ping ? "" : " wait") + '">' + (d.ping ? ms(d.ping) : "—") +
@@ -476,7 +535,7 @@
 
     return top("Speed test") + content('<div class="test"><section class="card gaugecard">' +
       '<div class="steps">' + steps + '<div class="grow"></div><span class="num small muted">' + status + "</span></div>" + note +
-      '<div class="grow"></div>' + gauge + '<div class="grow"></div>' + controls + "</section>" + stats + "</div>");
+      '<div class="grow"></div>' + dial + '<div class="grow"></div>' + controls + "</section>" + stats + "</div>");
   }
 
   // ---------- History ----------

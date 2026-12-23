@@ -104,6 +104,8 @@ svg { flex-shrink: 0; }
 .gauge { position: relative; width: 300px; height: 262px; flex-shrink: 0; }
 .gauge .val { position: absolute; left: 0; right: 0; top: 92px; display: flex; flex-direction: column; align-items: center; }
 .gauge .big { font-size: 48px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+.gauge .end { top: 108px; }
+.gauge .end .big { font-size: 40px; letter-spacing: -0.01em; }
 .gauge .scale { position: absolute; bottom: 0; font-size: 12px; color: var(--muted); }
 .controls { align-self: stretch; margin: 0 -22px; padding: 14px 22px 10px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .controls .combo { flex: 1 1 0; max-width: 220px; }
