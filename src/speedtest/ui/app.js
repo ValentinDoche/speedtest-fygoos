@@ -685,7 +685,11 @@
         ui.scale = 100;
         change("run", { provider: ui.provider, server: ui.provider === "iperf3" ? ui.server : "" });
         break;
-      case "stop": change("stop", {}); break;
+      case "stop":
+        // The second click of a double-click on Start lands here (detail > 1).
+        // One click has detail 1, the keyboard 0.
+        if (e.detail < 2) change("stop", {});
+        break;
       case "histprovider": ui.histProvider = v; render(); break;
       case "histdays": ui.histDays = +v; ui.history = null; ui.historyError = false; render(); break;
       case "retry": ui.historyKey = ""; render(); break;
