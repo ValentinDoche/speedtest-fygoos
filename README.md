@@ -44,7 +44,7 @@ You need **FygoOS 1.2.1010 or later** (System Settings → Device Information sh
 ## Port and external access
 
 - The app listens on a port (default 9798): on the NAS only, or on your network with **External access** (app settings). The port serves the app and `/metrics`.
-- Tests and settings can only be changed from the FygoOS window, by an admin. Through the port, the app is view-only. So is the desktop icon when you set it to open a browser tab.
+- Tests and settings can only be changed from the FygoOS window, by an admin. Local scripts that post to the socket of the app are refused unless they run as root and send the admin header of FygoOS. Through the port, the app is view-only. So is the desktop icon when you set it to open a browser tab.
 - The FygoOS window shares the FygoOS origin; the port serves plain HTTP (use HTTPS through a reverse proxy beyond your network).
 - Settings and history are in the **Speedtest** shared folder (`config.json`, `results.jsonl`). The metrics token is stored there too.
 

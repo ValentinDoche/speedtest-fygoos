@@ -180,7 +180,7 @@ func TestATestIsSavedAndShownInMetrics(t *testing.T) {
 
 func TestMetricsNeedTheTokenWhenOneIsSet(t *testing.T) {
 	m := newManager(t)
-	h := Handler(m, "/app/speedtest", "", func(*http.Request) bool { return false })
+	h := Handler(m, "/app/speedtest", "", NewAccess(peer{}.UID, nil))
 	get := func(path, token string) int {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		if token != "" {
@@ -205,10 +205,11 @@ func TestMetricsNeedTheTokenWhenOneIsSet(t *testing.T) {
 func TestChangesNeedTheFygoOSWindow(t *testing.T) {
 	m := newManager(t)
 	socket := false
-	h := Handler(m, "/app/speedtest", "", func(*http.Request) bool { return socket })
+	h := Handler(m, "/app/speedtest", "", NewAccess(func(*http.Request) (uint32, bool) { return 0, socket }, nil))
 	post := func() int {
 		r := httptest.NewRequest(http.MethodPost, "/app/speedtest/api/run", strings.NewReader(`{"provider":"cloudflare"}`))
 		r.Header.Set("X-Requested-With", "speedtest")
+		r.Header.Set("X-Trim-Isadmin", "true")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w.Code

@@ -25,23 +25,24 @@ func TestAnAnswerThatCannotBeWrittenIsAnError(t *testing.T) {
 
 const testPrefix = "/app/speedtest"
 
-// window sends requests as the FygoOS window does; port as a browser on the
-// port does.
+// window is reached as the FygoOS window does, through the gateway (root); port
+// as a browser on the port does.
 func window(m *Manager) http.Handler {
-	return Handler(m, testPrefix, "", func(*http.Request) bool { return true })
+	return Handler(m, testPrefix, "", NewAccess(peer{0, true}.UID, nil))
 }
 
 func port(m *Manager) http.Handler {
-	return Handler(m, testPrefix, "", func(*http.Request) bool { return false })
+	return Handler(m, testPrefix, "", NewAccess(peer{}.UID, nil))
 }
 
-// call sends one request with the headers of the page; more headers come in
-// pairs, an empty value removes one.
+// call sends one request with the headers of the page and of an admin; more
+// headers come in pairs, an empty value removes one.
 func call(h http.Handler, method, path, body string, headers ...string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	if method == http.MethodPost {
 		r.Header.Set("X-Requested-With", "speedtest")
 	}
+	r.Header.Set(adminHeader, "true")
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Del(headers[i])
 		if headers[i+1] != "" {
@@ -233,8 +234,9 @@ func TestNothingChangesThroughThePortOrForANonAdmin(t *testing.T) {
 			}
 		}
 	}
-	refused("port", port(m))
+	refused("port", port(m), "X-Trim-Isadmin", "")
 	refused("port, with the header of an admin", port(m), "X-Trim-Isadmin", "true")
+	refused("window, without X-Trim-Isadmin", window(m), "X-Trim-Isadmin", "")
 	for _, v := range []string{"false", "False", "0", "no"} {
 		refused("window, X-Trim-Isadmin: "+v, window(m), "X-Trim-Isadmin", v)
 	}
@@ -265,7 +267,7 @@ func TestChangesNeedTheHeaderOfThePage(t *testing.T) {
 
 func TestTheWindowMayUseEveryRoute(t *testing.T) {
 	m := newManager(t)
-	for _, admin := range []string{"", "true"} {
+	for _, admin := range []string{"1", "true"} {
 		for _, g := range guarded {
 			if w := call(window(m), g.method, testPrefix+g.path, g.body, "X-Trim-Isadmin", admin); w.Code != 200 {
 				t.Errorf("X-Trim-Isadmin %q, %s: %d %s", admin, g.path, w.Code, w.Body)
@@ -284,6 +286,7 @@ func TestTheMetricsTokenIsHiddenFromWhoCannotChangeIt(t *testing.T) {
 	for name, w := range map[string]*httptest.ResponseRecorder{
 		"port":      call(port(m), "GET", path, ""),
 		"non-admin": call(window(m), "GET", path, "", "X-Trim-Isadmin", "false"),
+		"no header": call(window(m), "GET", path, "", "X-Trim-Isadmin", ""),
 	} {
 		if body := w.Body.String(); w.Code != 200 || strings.Contains(body, "s3cret") ||
 			!strings.Contains(body, `"token":"hidden"`) || !strings.Contains(body, `"canEdit":false`) {

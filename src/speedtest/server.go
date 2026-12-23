@@ -25,15 +25,14 @@ const (
 )
 
 // Handler serves the UI, the API and /metrics, under prefix or not (the
-// gateway may strip it; Prometheus scrapes /metrics at the root). fromSocket
-// tells whether a request came through the FygoOS window: only those, from
-// an admin, may run tests or change settings.
-func Handler(m *Manager, prefix, settingsPath string, fromSocket func(*http.Request) bool) http.Handler {
+// gateway may strip it; Prometheus scrapes /metrics at the root). access tells
+// which requests may run tests or change settings.
+func Handler(m *Manager, prefix, settingsPath string, access *Access) http.Handler {
 	ui, err := fs.Sub(uiFiles, "ui")
 	if err != nil {
 		panic(err) // the ui folder is embedded at build time
 	}
-	a := api{m: m, fromSocket: fromSocket, settings: settingsPath}
+	a := api{m: m, access: access, settings: settingsPath}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", uiHandler(http.FileServerFS(ui)))
 	mux.HandleFunc("GET /metrics", m.serveMetrics)
@@ -41,7 +40,7 @@ func Handler(m *Manager, prefix, settingsPath string, fromSocket func(*http.Requ
 	mux.HandleFunc("GET /api/history", a.history)
 	mux.HandleFunc("GET /api/export.csv", a.export)
 	mux.HandleFunc("GET /api/metrics-preview", func(w http.ResponseWriter, r *http.Request) {
-		if !a.canEdit(r) {
+		if !a.access.canEdit(r) {
 			writeError(w, http.StatusForbidden, "Open Speedtest from the FygoOS desktop, as an admin.")
 			return
 		}
@@ -80,22 +79,9 @@ func uiHandler(files http.Handler) http.Handler {
 }
 
 type api struct {
-	m          *Manager
-	fromSocket func(*http.Request) bool
-	settings   string
-}
-
-// canEdit: through the FygoOS window, and not from a user FygoOS reports as
-// a non-admin.
-func (a api) canEdit(r *http.Request) bool {
-	if !a.fromSocket(r) {
-		return false
-	}
-	switch strings.ToLower(r.Header.Get("X-Trim-Isadmin")) {
-	case "0", "false", "no":
-		return false
-	}
-	return true
+	m        *Manager
+	access   *Access
+	settings string
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -115,7 +101,7 @@ func writeError(w http.ResponseWriter, code int, msg string) {
 }
 
 func (a api) state(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.m.View(a.canEdit(r), a.settings))
+	writeJSON(w, http.StatusOK, a.m.View(a.access.canEdit(r), a.settings))
 }
 
 func days(r *http.Request) int {
@@ -161,7 +147,7 @@ func (a api) change(action func(*http.Request, json.RawMessage) error) http.Hand
 			writeError(w, http.StatusForbidden, "Missing X-Requested-With header.")
 			return
 		}
-		if !a.canEdit(r) {
+		if !a.access.canEdit(r) {
 			writeError(w, http.StatusForbidden, "Open Speedtest from the FygoOS desktop, as an admin.")
 			return
 		}

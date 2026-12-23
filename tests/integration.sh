@@ -68,12 +68,45 @@ check "state API" 200 "$(sock "http://x$PREFIX/api/state")"
 check "metrics off by default" 404 "$(code "http://127.0.0.1:$PORT/metrics")"
 post() { curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-Requested-With: speedtest' -d "$2" "${@:3}" "$1"; }
 check "change from the port refused" 403 "$(post "http://127.0.0.1:$PORT$PREFIX/api/settings" '{"metricsOn":true}')"
-check "change from the window" 200 "$(post "http://x$PREFIX/api/settings" '{"metricsOn":true}' --unix-socket "$W/app/app.sock")"
+
+# On the socket, only root (the FygoOS gateway) may make changes, with the
+# header of an admin. This test is not root: the packaged server refuses it,
+# whatever it says.
+window() { post "http://x$PREFIX/api/settings" "$1" "${@:2}" --unix-socket "$W/app/app.sock"; }
+state() { curl -s -m 5 "$@" --unix-socket "$W/app/app.sock" "http://x$PREFIX/api/state"; }
+has() { [[ "$1" == *"$2"* ]] && echo yes || echo no; }
+check "change by a local user refused" 403 "$(window '{"metricsOn":true}')"
+check "change by a local user, as an admin, refused" 403 "$(window '{"metricsOn":true}' -H 'X-Trim-Isadmin: true')"
+check "refused changes: metrics still off" 404 "$(code "http://127.0.0.1:$PORT/metrics")"
+
+# The same package with this user allowed in place of root: a copy of cmd/main
+# that only adds -socket-uids.
+check "cmd/main does not pass -socket-uids" 0 "$(grep -c -e -socket-uids "$W/pkg/cmd/main")"
+sed "s/ -data \"\$data\"/& -socket-uids $(id -u)/" "$W/pkg/cmd/main" > "$W/pkg/cmd/main-allowed"
+check "copy of cmd/main with -socket-uids" 1 "$(grep -c -e "-data \"\$data\" -socket-uids $(id -u) " "$W/pkg/cmd/main-allowed")"
+check "stop before the allowed server" 0 "$(cmd main stop)"
+check "start of the allowed server" 0 "$(cmd main-allowed start)"
+sleep 2
+check "change from the window" 200 "$(window '{"metricsOn":true}' -H 'X-Trim-Isadmin: true')"
 check "metrics on" 200 "$(code "http://127.0.0.1:$PORT/metrics")"
 check "settings in the shared folder" yes "$([ -f "$W/share/$SHARE/config.json" ] && echo yes || echo no)"
 
-# Same request with a header FygoOS adds: absent is allowed, "false" is not.
-check "change by a non-admin refused" 403 "$(post "http://x$PREFIX/api/settings" '{"metricsOn":true}' -H 'X-Trim-Isadmin: false' --unix-socket "$W/app/app.sock")"
+# Same request without the header FygoOS adds, or with one that is not an admin's.
+check "change without the admin header refused" 403 "$(window '{"metricsOn":true}')"
+check "change by a non-admin refused" 403 "$(window '{"metricsOn":true}' -H 'X-Trim-Isadmin: false')"
+check "change with two admin headers refused" 403 "$(window '{"metricsOn":true}' -H 'X-Trim-Isadmin: true' -H 'X-Trim-Isadmin: true')"
+
+# The metrics token is only shown to who may change it.
+check "token set from the window" 200 "$(window '{"metricsAuth":"token"}' -H 'X-Trim-Isadmin: true')"
+token="$(sed -n 's/.*"token": *"\([0-9a-f]*\)".*/\1/p' "$W/share/$SHARE/config.json")"
+check "token in the settings" yes "$([ -n "$token" ] && echo yes || echo no)"
+check "token shown to an admin" yes "$(has "$(state -H 'X-Trim-Isadmin: true')" "\"token\":\"$token\"")"
+check "token hidden without the admin header" yes "$(has "$(state)" '"token":"hidden"')"
+check "stop of the allowed server" 0 "$(cmd main stop)"
+check "start of the packaged server again" 0 "$(cmd main start)"
+sleep 2
+check "token hidden from a local user" yes "$(has "$(state -H 'X-Trim-Isadmin: true')" '"token":"hidden"')"
+check "refusal in the log" yes "$([ "$(grep -c "socket peer uid=$(id -u) is not allowed" "$W/var/server.log")" -ge 1 ] && echo yes || echo no)"
 
 # The security headers are on every response, not only on the page.
 headers() { curl -s -m 5 -o /dev/null -D - "$@" | tr -d '\r'; }
@@ -138,7 +171,7 @@ check "restart with 1.0.0-2 data" 0 "$(cmd main start)"
 sleep 2
 get() { curl -s -m 5 --unix-socket "$W/app/app.sock" "http://x$PREFIX/$1"; }
 state="$(get api/state)"
-for value in '"iperfServer":"192.0.2.10:5201-5209"' '"every":720' '"provider":"both"' '"quietFrom":2' '"keepDays":0' '"token":"0123456789abcdef"'; do
+for value in '"iperfServer":"192.0.2.10:5201-5209"' '"every":720' '"provider":"both"' '"quietFrom":2' '"keepDays":0' '"token":"hidden"'; do
   check "1.0.0-2 setting $value" yes "$([[ "$state" == *"$value"* ]] && echo yes || echo no)"
 done
 check "no warning with 1.0.0-2 data" no "$([[ "$state" == *'"warnings"'* ]] && echo yes || echo no)"
