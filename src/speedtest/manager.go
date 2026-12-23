@@ -48,9 +48,14 @@ type Manager struct {
 	store     *Store
 	cfgPath   string
 	wake      chan struct{}
+	save      func(c Config, path string) error // Config.Save
+
+	// cfgMu: one change of the settings at a time, the disk included. Taken
+	// before mu, which is never held during a write: the tests need it.
+	cfgMu sync.Mutex
 
 	mu         sync.Mutex
-	cfg        Config
+	cfg        Config   // changes with cfgMu held too
 	cfgUnread  bool     // config.json could not be read: never write over it
 	warnings   []string // for the UI, Warn constants
 	live       Live
@@ -77,6 +82,7 @@ func New(opts Options) (*Manager, error) {
 		opts: opts, providers: providers,
 		cfgPath: filepath.Join(opts.DataDir, "config.json"),
 		wake:    make(chan struct{}, 1),
+		save:    Config.Save,
 		runs:    map[[2]string]int{},
 	}
 	if os.Getenv(EnvDataFallback) == "1" {
@@ -88,10 +94,12 @@ func New(opts Options) (*Manager, error) {
 	return m, errors.Join(err, cerr)
 }
 
-// loadConfig reads the settings; the caller holds mu, or is New.
+// loadConfig reads the settings; the caller holds cfgMu, or is New.
 func (m *Manager) loadConfig() error {
 	cfg, err := LoadConfig(m.cfgPath)
 	cfg.fill() // in memory: the file changes with the next saved setting
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.cfg = cfg
 	reset := errors.Is(err, ErrConfigReset)
 	m.cfgUnread = err != nil && !reset
@@ -108,26 +116,32 @@ func (m *Manager) Config() Config {
 	return m.cfg
 }
 
+// unread tells whether config.json could not be read.
+func (m *Manager) unread() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.cfgUnread
+}
+
 // Update changes the settings with fn, validates and saves them.
 func (m *Manager) Update(fn func(*Config)) error {
-	m.mu.Lock()
-	if m.cfgUnread {
-		if err := m.loadConfig(); m.cfgUnread {
-			m.mu.Unlock()
+	m.cfgMu.Lock()
+	defer m.cfgMu.Unlock()
+	if m.unread() {
+		if err := m.loadConfig(); m.unread() {
 			return fmt.Errorf("read settings: %w", err)
 		}
 	}
-	c := m.cfg
+	c := m.Config()
 	fn(&c)
 	c.fill()
 	if err := c.Validate(); err != nil {
-		m.mu.Unlock()
 		return err
 	}
-	if err := c.Save(m.cfgPath); err != nil {
-		m.mu.Unlock()
+	if err := m.save(c, m.cfgPath); err != nil {
 		return fmt.Errorf("save settings: %w", err)
 	}
+	m.mu.Lock()
 	m.cfg = c
 	m.mu.Unlock()
 	select {

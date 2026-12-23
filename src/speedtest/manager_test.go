@@ -335,3 +335,53 @@ func TestAFailedTestTellsWhyAndWhere(t *testing.T) {
 		})
 	}
 }
+
+func TestASlowDiskHoldsNeitherTheTestNorTheUI(t *testing.T) {
+	p := newScript()
+	m := scripted(t, p, p)
+	saving, disk := make(chan Config, 2), make(chan struct{})
+	m.save = func(c Config, path string) error {
+		saving <- c
+		<-disk
+		return c.Save(path)
+	}
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- m.Update(func(c *Config) { c.KeepDays = 30 }) }()
+	<-saving
+
+	// While the disk is busy: the page, a whole test and its result.
+	free := make(chan error, 1)
+	go func() {
+		err := m.Start(Cloudflare, "", Manual)
+		p.release <- struct{}{}
+		m.wait()
+		if v := m.View(true, ""); err == nil && (v.Live.Phase != PhaseDone || v.Config.KeepDays != 90) {
+			err = fmt.Errorf("live %+v, keepDays %d", v.Live, v.Config.KeepDays)
+		}
+		free <- err
+	}()
+	select {
+	case err := <-free:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("everything waits for the disk")
+	}
+
+	// A second change waits for the first and keeps it.
+	go func() { second <- m.Update(func(c *Config) { c.IperfServer = "192.168.1.20" }) }()
+	select {
+	case c := <-saving:
+		t.Errorf("two writes at once: %+v", c)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(disk)
+	if err := errors.Join(<-first, <-second); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadConfig(m.cfgPath)
+	if err != nil || got != m.Config() || got.KeepDays != 30 || got.IperfServer != "192.168.1.20" {
+		t.Errorf("saved %+v, %v\nin memory %+v", got, err, m.Config())
+	}
+}
