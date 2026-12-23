@@ -4,6 +4,7 @@ Speedtest for FygoOS (fnOS): internet speed tests from the NAS with Cloudflare a
 
 ## Conventions
 
+- Issues written by Claude (open, comment, close, reopen) go through `.github/workflows/issue.yml`, so that they come from `github-actions[bot]` and not from the owner: `gh workflow run issue.yml -f action=open -f title="..." -F body=@text.md`, or `-f action=comment|close|reopen -f number=N`. Never `gh issue create`, `comment` or `close` with the owner's account.
 - English everywhere (code, commits, README, package texts), one commit per feature, no Co-Authored-By or other attribution line. LF line endings (scripts in CRLF break on the NAS). On Windows, Python writes with `newline='\n'`, `encoding='utf-8'`.
 - Push only when asked.
 - Go version: the `go` line of `src/go.mod` is a supported release and CI builds with its latest patch. `test.yml` (pull requests, `main`) and the release run `go vet`, the tests and `govulncheck`: a known vulnerability in code we call blocks the release.
