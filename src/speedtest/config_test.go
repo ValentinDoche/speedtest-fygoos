@@ -3,6 +3,8 @@ package speedtest
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,6 +50,11 @@ func TestAnUnreadableConfigNeverPrunesTheHistory(t *testing.T) {
 		"empty":     "",
 		"zeros":     string(make([]byte, 200)),
 		"truncated": fullConfig[:len(fullConfig)-10],
+		// Valid JSON, but the default of 90 days is not the user's choice.
+		"no settings":        "{}",
+		"null":               "null",
+		"a null keepDays":    strings.Replace(fullConfig, "365", "null", 1),
+		"a damaged keepDays": strings.Replace(fullConfig, `"keepDays"`, `"keepDyas"`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -119,7 +126,11 @@ func TestADamagedConfigKeepsItsValidFields(t *testing.T) {
 		"a scheduled server and a bad provider": {
 			swap(swap(fullConfig, `"quietTo": 6`, `"quietTo": 6, "iperfServer": "iperf.he.net"`), `"iperf3"`, `"ookla"`),
 			with(func(c *Config) { c.Provider, c.Schedule.IperfServer = Cloudflare, "iperf.he.net" })},
-		"cut before the end": {cut(`"keepDays": 36`), with(func(c *Config) { c.KeepDays = 0 })},
+		"a damaged keepDays key": {swap(fullConfig, `"keepDays"`, `"keepDyas"`), with(func(c *Config) { c.KeepDays = 0 })},
+		"a damaged token key":    {swap(fullConfig, `"token"`, `"tokem"`), with(func(c *Config) { c.Metrics = Metrics{} })},
+		"a null token":           {swap(fullConfig, `"s3cret"`, `null`), with(func(c *Config) { c.Metrics = Metrics{} })},
+		"no metrics":             {swap(fullConfig, `"metrics"`, `"metrlcs"`), with(func(c *Config) { c.Metrics = Metrics{} })},
+		"cut before the end":     {cut(`"keepDays": 36`), with(func(c *Config) { c.KeepDays = 0 })},
 		"cut in the quiet hours": {cut(`"quietFrom": 2`), with(func(c *Config) {
 			c.Schedule.On, c.Schedule.QuietFrom, c.Schedule.QuietTo = false, 1, 7
 			c.Metrics, c.KeepDays = Metrics{}, 0
@@ -281,5 +292,45 @@ func TestTheDataOf100LoadsWithoutLossAndIsNotRewritten(t *testing.T) {
 				t.Errorf("files = %v", entries)
 			}
 		})
+	}
+}
+
+func TestADamagedTokenKeyNeverOpensTheMetrics(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "config.json"), strings.Replace(fullConfig, `"token"`, `"tokem"`, 1))
+	m, err := New(Options{DataDir: dir})
+	if !errors.Is(err, ErrConfigReset) {
+		t.Fatalf("err = %v, want ErrConfigReset", err)
+	}
+	w := httptest.NewRecorder()
+	port(m).ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("/metrics without a token = %d, want 404", w.Code)
+	}
+}
+
+func TestTheDefaultSettingsOf100Load(t *testing.T) {
+	// As written at the first saved setting: metrics off, an empty token.
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeFile(t, path, `{
+  "provider": "cloudflare",
+  "iperfServer": "ping.online.net:5200-5209",
+  "schedule": {
+    "on": false,
+    "every": 360,
+    "provider": "cloudflare",
+    "quietOn": false,
+    "quietFrom": 1,
+    "quietTo": 7
+  },
+  "metrics": {
+    "on": false,
+    "token": ""
+  },
+  "keepDays": 90
+}
+`)
+	if c, err := LoadConfig(path); err != nil || c != DefaultConfig() {
+		t.Errorf("config = %+v, %v", c, err)
 	}
 }

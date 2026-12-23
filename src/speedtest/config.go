@@ -123,6 +123,9 @@ func LoadConfig(path string) (Config, error) {
 		bad = c.Validate()
 	}
 	if bad == nil {
+		bad = missingKeys(b)
+	}
+	if bad == nil {
 		return c, nil
 	}
 	c = recoverConfig(b)
@@ -133,6 +136,28 @@ func LoadConfig(path string) (Config, error) {
 		return c, fmt.Errorf("%w: %w; save: %w", ErrConfigReset, bad, err)
 	}
 	return c, fmt.Errorf("%w: %w", ErrConfigReset, bad)
+}
+
+// missingKeys fails when a key whose default could do harm is not in the file:
+// the history would be pruned at 90 days, or /metrics open without its token.
+// Every version writes them all: without them the file is damaged.
+func missingKeys(b []byte) error {
+	var has struct {
+		KeepDays *int `json:"keepDays"`
+		Metrics  struct {
+			Token *string `json:"token"`
+		} `json:"metrics"`
+	}
+	if err := json.Unmarshal(b, &has); err != nil {
+		return err
+	}
+	if has.KeepDays == nil {
+		return fmt.Errorf("%w: keepDays is missing", ErrBadConfig)
+	}
+	if has.Metrics.Token == nil {
+		return fmt.Errorf("%w: metrics.token is missing", ErrBadConfig)
+	}
+	return nil
 }
 
 // recoverConfig takes the valid fields of a damaged file, one by one. What is
