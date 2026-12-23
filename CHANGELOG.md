@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1-2
+
+
+
+### Core
+
+- Security update of the shared gateway: gateway-fygoos v1.2.1. ([3a9d11f](https://github.com/ValentinDoche/speedtest-fygoos/commit/3a9d11f))
+
 ## 1.1.1-1
 
 ### Fixes
