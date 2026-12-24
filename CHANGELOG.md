@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.3-1
+
+### Fixes
+
+- On the Metrics page, when the port is NAS only, the endpoint URL and the `prometheus.yml` target show `127.0.0.1` instead of the address of the browser window. ([a4486a4](https://github.com/ValentinDoche/speedtest-fygoos/commit/a4486a4))
+
 ## 1.1.2-1
 
 ### Features
