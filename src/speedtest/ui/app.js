@@ -726,9 +726,9 @@
       '<div class="mcol">' + endpoint + ymlCard + "</div>" + previewCard + "</div>");
   }
   // copyTexts: what each copy button copies, and the prometheus.yml block as
-  // shown, without the token.
+  // shown, without the token. A "NAS only" port answers on 127.0.0.1 only.
   function copyTexts() {
-    var m = state.config.metrics, host = location.hostname + ":" + (state.port || "PORT");
+    var m = state.config.metrics, host = (state.external ? location.hostname : "127.0.0.1") + ":" + (state.port || "PORT");
     function yml(token) {
       return "- job_name: speedtest\n  scrape_interval: 5m\n" +
         (m.token ? "  authorization:\n    credentials: " + token + "\n" : "") +
