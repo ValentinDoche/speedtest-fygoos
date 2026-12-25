@@ -36,6 +36,7 @@
   var ARC = "M60.4 239.6A127 127 0 1 1 239.6 239.6";
 
   var app = document.getElementById("app");
+  var narrow = window.matchMedia ? window.matchMedia("(max-width: 820.98px)") : { matches: false }; // one column, see app.css
   var status = document.getElementById("status");
   var state = null, lastJSON = "", timer = null;
   var changes = 0, queue = Promise.resolve(); // POSTs, one at a time
@@ -676,7 +677,7 @@
       state.keepOptions.map(function (d) {
         return '<option value="' + d + '"' + (d === c.keepDays ? " selected" : "") + ">" + (d ? d + " days" : "Forever") + "</option>";
       }).join("") + "</select>";
-    var form = '<section class="card form' + (s.on ? "" : " off") + '">' +
+    var form = '<section data-key="form" class="card form' + (s.on ? "" : " off") + '">' +
       '<div class="row"><span class="k">Every</span>' + seg("every", state.intervals.map(function (m) { return [m, EVERY[m] || m + " min"]; }), s.every, "Interval", "", edit) + "</div>" +
       '<div class="row"><span class="k">Provider</span>' + seg("schedprovider", [["cloudflare", "Cloudflare"], ["iperf3", "iperf3"], ["both", "Both"]], s.provider, "Provider", "", edit) + "</div>" +
       '<div class="row"><span class="k">iperf3 server</span>' + serverField("schedserver", ui.schedServer === null ? s.iperfServer || c.iperfServer : ui.schedServer, edit) + "</div>" +
@@ -687,7 +688,7 @@
     var next = state.nextRun ? new Date(state.nextRun) : null;
     var live = state.live, now = live.running
       ? (series(live) || NAMES[live.provider]) + " · " + live.phase.charAt(0).toUpperCase() + live.phase.slice(1) + " · " + Math.floor(live.elapsed) + " s" : "";
-    var nextCard = '<section class="card next"><div class="lbl">Next run</div><div style="display:flex;align-items:baseline;gap:10px;margin-top:4px">' +
+    var nextCard = '<section data-key="next" class="card next"><div class="lbl">Next run</div><div style="display:flex;align-items:baseline;gap:10px;margin-top:4px">' +
       '<span class="v num">' + (s.on && next ? hhmm(next) : "Off") + '</span><span class="muted num" style="font-weight:500">' +
       (s.on && next ? (next.toDateString() === new Date().toDateString() ? "" : day(next) + " · ") + inMin(state.nextRun) + " · " + NAMES[s.provider] : "") +
       '</span></div><div class="grow"></div><div class="line"><button type="button" class="btn" data-action="runnow"' + dis(can(!ui.busy && !live.running)) + '>Run now</button><span class="small muted num cut" title="' + esc(now) + '">' + esc(now) + "</span></div></section>";
@@ -697,10 +698,10 @@
         (fail ? ' title="' + esc(NAMES[r.provider] + ". " + failure(r).text) + '"' : "") + ">" + (fail ? esc(failure(r).short) : mbps(r.down) + " / " + mbps(r.up) + " Mbps") +
         '</span><span class="muted">' + (r.trigger === "auto" ? "Auto" : "Manual") + '</span><span class="chip sm ' + (fail ? "bad" : "ok") + '">' + icon(fail ? "cross" : "tick", 11, 2.8) + (fail ? "Failed" : "OK") + "</span></li>";
     }).join("");
-    var runsCard = '<section class="card runs"><div class="lbl">Last runs</div>' +
+    var runsCard = '<section data-key="runs" class="card runs"><div class="lbl">Last runs</div>' +
       (runs ? "<ul>" + runs + "</ul>" : '<div class="empty small">No tests yet</div>') + "</section>";
     return top("Schedule", '<span style="font-weight:500">Auto runs</span>' + sw("auto", s.on, "Auto runs", edit)) +
-      content('<div class="two">' + form + '<div class="col">' + nextCard + runsCard + "</div></div>");
+      content('<div class="two">' + (narrow.matches ? nextCard + form + runsCard : form + '<div class="col">' + nextCard + runsCard + "</div>") + "</div>");
   }
 
   // ---------- Metrics ----------
@@ -863,6 +864,7 @@
     else if (a === "schedserver") sched({ iperfServer: v });
   });
   window.addEventListener("hashchange", function () { ui.error = ""; ui.schedServer = null; ui.confirm = ""; ui.list = null; ui.custom = ""; if (page() === "metrics") loadPreview(); render(); });
+  if (narrow.addEventListener) narrow.addEventListener("change", function () { render(); }); // the order of the cards of Schedule
   window.addEventListener("resize", function () { if (state) drawChart(); });
   setInterval(function () { if (page() === "metrics") loadPreview(); }, 10000);
 

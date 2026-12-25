@@ -300,8 +300,7 @@ pre .c { color: var(--muted); }
   .legend { gap: 12px; }
 
   .form { padding: 4px 14px; }
-  .col { display: contents; }
-  .next { order: -1; padding: 14px; }
+  .next { padding: 14px; }
   .runs { flex: none; padding: 14px 14px 6px; }
   .runs ul { overflow: visible; }
 
