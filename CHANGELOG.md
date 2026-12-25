@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1-1
+
+### Fixes
+
+- In the FygoOS mobile app, switching page no longer reloads the whole page. ([59526cf](https://github.com/ValentinDoche/speedtest-fygoos/commit/59526cf))
+
 ## 1.2.0-1
 
 ### Features

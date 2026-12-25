@@ -1,5 +1,5 @@
 appname=speedtest
-version=1.2.0-1
+version=1.2.1-1
 display_name=Speedtest
 desc=<p>Test your NAS's internet speed (download, upload, ping) with Cloudflare or any iperf3 server, on demand or on a schedule, with a history and a Prometheus endpoint.</p><p><br><a href="https://github.com/ValentinDoche/speedtest-fygoos">Package repository</a></p>
 source=thirdparty
@@ -12,4 +12,4 @@ desktop_uidir=ui
 desktop_applaunchname=speedtest.main
 checkport=false
 ctl_stop=true
-changelog=The app adapts to phones, small windows and large screens. The back arrow of the FygoOS mobile app now leaves the app. gateway-fygoos 1.3.0.
+changelog=In the FygoOS mobile app, switching page no longer reloads the whole page.
