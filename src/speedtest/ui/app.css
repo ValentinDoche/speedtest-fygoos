@@ -193,7 +193,7 @@ pre .c { color: var(--muted); }
    above it. */
 
 /* The gauge follows --g, its width. */
-@media (max-width: 1099.98px) {
+@media (max-width: 1099.98px), (min-width: 1100px) and (min-height: 700px) {
   .gauge { width: var(--g); height: calc(var(--g) * 262 / 300); }
   .gauge svg { width: 100%; height: 100%; }
   .gauge .val { top: calc(var(--g) * 92 / 300); }
@@ -416,3 +416,74 @@ pre .c { color: var(--muted); }
   .line > .k ~ .field { height: 44px; }
 }
 @media (max-width: 559.98px) { .controls .primary { height: 48px; } }
+
+/* Larger than the default window: the height goes to the gauge and the chart. */
+@media (min-width: 1100px) and (min-height: 700px) {
+  /* 345 px: the header, the steps, a note, a message and the controls. */
+  .gauge { --g: clamp(300px, min(calc((100vh - 345px) * 0.95), calc(56.5vw - 140px)), 800px); }
+  .gauge .unit { font-size: clamp(14px, calc(var(--g) * 0.04), 22px); }
+  .gauge .scale { font-size: clamp(12px, calc(var(--g) * 0.03), 16px); }
+  .test { max-height: 1040px; }
+  .chartcard { height: clamp(196px, 33vh, 440px); }
+  .chart { flex: 1 1 0; height: auto; min-height: 0; }
+  .two:not(.metrics) { max-height: 640px; }
+  .row { flex: 1 0 56px; }
+  .runs ul { flex: 1 1 auto; display: flex; flex-direction: column; }
+  .runs li { flex: 1 0 40px; height: auto; max-height: 64px; }
+  .two.metrics { flex: 0 1 auto; align-items: start; grid-template-rows: minmax(0, auto); }
+  .mcol .codecard { flex: 0 0 auto; }
+  .metrics > .codecard { max-height: 100%; }
+}
+
+/* And there is width: bigger numbers, other columns. */
+@media (min-width: 1400px) and (min-height: 700px) {
+  .controls .combo { max-width: 320px; }
+  .stats { gap: 20px; }
+  .stat { padding: 14px 28px; }
+  .stat .v { font-size: 40px; }
+  .stat .tint { width: 56px; height: 56px; }
+  .stat .tint svg { width: 28px; height: 28px; }
+  .isp { grid-template-columns: minmax(80px, 1fr) fit-content(50%) fit-content(33%); gap: 20px; font-size: 14px; }
+  .isp > div { min-width: 0; }
+  .kpi { height: 84px; }
+  .kpi .v { font-size: 28px; }
+  th, td { padding: 0 20px; }
+  td.srv { max-width: 320px; }
+  .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .row > .k { width: 160px; }
+  .form .seg button { height: 32px; padding: 0 14px; }
+  .row .combo { width: 320px; }
+  .next { height: 176px; }
+  .next .v { font-size: 44px; }
+  .runs .when { width: 150px; }
+  .two.metrics { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+  .mono { font-size: 13px; }
+}
+
+/* Full screen from 1920 x 1080. */
+@media (min-width: 1700px) and (min-height: 860px) {
+  h1 { font-size: 21px; }
+  .lbl, thead th { font-size: 13px; }
+  .controls .primary { width: 160px; }
+  .stat .v { font-size: 56px; }
+  .stat .tint { width: 72px; height: 72px; border-radius: 14px; }
+  .stat .tint svg { width: 36px; height: 36px; }
+  .isp { height: 88px; font-size: 15px; }
+  .kpi { height: 96px; }
+  .kpi .v { font-size: 32px; }
+  .chart text { font-size: 12px; }
+  table, .runs li { font-size: 14px; }
+  td { height: 42px; }
+  .two:not(.metrics) { max-height: 760px; }
+  .next { height: 208px; }
+  .next .v { font-size: 52px; }
+  .mono { font-size: 14px; }
+}
+
+/* The content stops at 1600 px, in the middle. */
+@media (min-width: 1700px) {
+  .top, .content, .content:has(> .notices) { padding-inline: max(24px, calc((100% - 1600px) / 2)); }
+}
+@media (min-width: 1700px) and (min-height: 1200px) {
+  .test, .two { margin-block: auto; }
+}

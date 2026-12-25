@@ -605,7 +605,8 @@
   function drawChart() {
     var svg = document.getElementById("chart");
     if (!svg) return;
-    var W = Math.max(300, Math.round(svg.getBoundingClientRect().width)), H = 140, L = 48, R = 6, T = 10, B = 110;
+    var box = svg.getBoundingClientRect(), W = Math.max(240, Math.round(box.width)), H = Math.max(140, Math.round(box.height));
+    var L = 48, R = 6, T = 10, B = H - 30;
     // One curve per provider: a line between two providers would mean nothing.
     var now = Date.now(), from = now - ui.histDays * 86400000;
     var list = filtered(), ok = list.filter(function (r) { return !r.error; });
@@ -628,7 +629,7 @@
     for (i = 0; i <= 4; i++) {
       var t = from + (now - from) * i / 4, x = L + (W - L) * i / 4;
       out.push('<path d="M' + x + " " + B + "v4" + '" stroke="var(--muted)" stroke-width="1"></path>');
-      out.push('<text x="' + x + '" y="130" text-anchor="' + (i === 0 ? "start" : i === 4 ? "end" : "middle") + '">' + day(new Date(t)) + "</text>");
+      out.push('<text x="' + x + '" y="' + (H - 10) + '" text-anchor="' + (i === 0 ? "start" : i === 4 ? "end" : "middle") + '">' + day(new Date(t)) + "</text>");
     }
     var curves = ["cloudflare", "iperf3"].map(function (p) { return ok.filter(function (r) { return r.provider === p; }); })
       .filter(function (c) { return c.length; });
@@ -862,6 +863,7 @@
     else if (a === "schedserver") sched({ iperfServer: v });
   });
   window.addEventListener("hashchange", function () { ui.error = ""; ui.schedServer = null; ui.confirm = ""; ui.list = null; ui.custom = ""; if (page() === "metrics") loadPreview(); render(); });
+  window.addEventListener("resize", function () { if (state) drawChart(); });
   setInterval(function () { if (page() === "metrics") loadPreview(); }, 10000);
 
   watchTheme();
