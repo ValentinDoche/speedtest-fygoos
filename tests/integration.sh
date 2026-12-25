@@ -38,6 +38,8 @@ check "no CRLF in cmd/*" 0 "$(grep -l $'\r' "$W"/pkg/cmd/* | wc -l)"
 check "cmd/main is executable" yes "$([ -x "$W/pkg/cmd/main" ] && echo yes || echo no)"
 
 check install_callback 0 "$(wizard_port=$PORT wizard_port_access=false cmd install_callback)"
+saved() { tr '\n' ' ' < "$W/var/settings"; }
+check "install: settings from the form" "port_access=false port=$PORT " "$(saved)"
 r="$(cmd main start)"; check start 0 "$r"; [ "$r" = 0 ] || dump
 check status 0 "$(cmd main status)"
 sleep 2
@@ -142,16 +144,49 @@ check "port in use: settings unchanged" "port=$PORT" "$(grep '^port=' "$W/var/se
 kill "$other" && wait "$other" 2>/dev/null
 other=""
 
-# Upgrade from a version where the browser tab was chosen: its settings and its
-# desktop entry are there, then the new package brings its own entry.
+# Update from a version where the browser tab was chosen, with the entry that
+# 1.2.1-1 wrote. FygoOS shows no form but runs install_callback too, before
+# upgrade_callback: the settings must not change by a single byte.
+cat > "$W/entry.tab" <<JSON
+{
+  ".url": {
+    "speedtest.main": {
+      "title": "Speedtest",
+      "icon": "images/icon_{0}.png",
+      "type": "url", "protocol": "http", "port": "$PORT", "url": "/app/speedtest/",
+      "allUsers": false,
+      "control": { "accessPerm": "readonly" }
+    }
+  }
+}
+JSON
+same() { cmp -s "$1" "$2" && echo yes || echo no; }
 old_settings
-printf '{ ".url": { "speedtest.main": { "type": "url", "port": "%s" } } }\n' "$PORT" > "$W/app/ui/config"
+cp "$W/var/settings" "$W/settings.old"
+cp "$W/entry.tab" "$W/app/ui/config"
 check "entry of the old version is a tab" changed "$(entry)"
-tar -xzf "$W/pkg/app.tgz" -C "$W/app"
-check upgrade_callback 0 "$(cmd upgrade_callback)"
-check "upgrade: desktop entry is a window" window "$(entry)"
-check "upgrade keeps the port" "port=$PORT" "$(grep '^port=' "$W/var/settings")"
-check "upgrade keeps External access" "port_access=true" "$(grep '^port_access=' "$W/var/settings")"
+check "update: install_callback" 0 "$(TRIM_APP_STATUS=UPGRADE cmd install_callback)"
+check "update: settings unchanged after install_callback" yes "$(same "$W/settings.old" "$W/var/settings")"
+check "update: upgrade_callback" 0 "$(TRIM_APP_STATUS=UPGRADE cmd upgrade_callback)"
+check "update: settings unchanged after upgrade_callback" yes "$(same "$W/settings.old" "$W/var/settings")"
+check "update: the package's desktop entry is back" window "$(entry)"
+sleep 6
+check "update: port and External access kept" "$OK" "$(code "http://$lan:$PORT$PREFIX/")"
+inode="$(stat -c %i "$W/app/ui/config")"
+check "update, window entry: upgrade_callback" 0 "$(TRIM_APP_STATUS=UPGRADE cmd upgrade_callback)"
+check "update, window entry: not rewritten" "window $inode" "$(entry) $(stat -c %i "$W/app/ui/config")"
+rm "$W/app/ui/config" && cp "$W/entry.tab" "$W/target" && ln -s "$W/target" "$W/app/ui/config"
+check "update, symlinked entry: upgrade_callback" 0 "$(TRIM_APP_STATUS=UPGRADE cmd upgrade_callback)"
+check "update, symlinked entry: target untouched" yes "$(same "$W/entry.tab" "$W/target")"
+rm "$W/app/ui/config" && cp "$W/entry" "$W/app/ui/config"
+
+# An install over the settings kept by an uninstall: the form wins.
+check "install over kept settings" 0 "$(TRIM_APP_STATUS=INSTALL wizard_port=$PORT wizard_port_access=false cmd install_callback)"
+check "install over kept settings: from the form" "port_access=false port=$PORT " "$(saved)"
+rm "$W/var/settings"
+check "update without settings: install_callback" 0 "$(TRIM_APP_STATUS=UPGRADE wizard_port=$BUSY cmd install_callback)"
+check "update without settings: written" "port_access=false port=$BUSY " "$(saved)"
+cp "$W/settings.old" "$W/var/settings"
 
 check stop 0 "$(cmd main stop)"
 check "status after stop" 3 "$(cmd main status)"

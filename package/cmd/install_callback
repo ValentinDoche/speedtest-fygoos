@@ -1,4 +1,7 @@
 #!/bin/bash
 . "$(dirname "$0")/common"
+# FygoOS also runs this script during an update, without showing the form: keep
+# the settings as they are. Without the file, or on an install, write them.
+[ "${TRIM_APP_STATUS:-}" = "UPGRADE" ] && [ -f "${SETTINGS}" ] && exit 0
 write_settings
 exit 0

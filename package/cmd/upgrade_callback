@@ -1,2 +1,11 @@
 #!/bin/bash
+. "$(dirname "$0")/common"
+# Up to 1.2.1-1 the desktop icon could be set to a new browser tab, written in
+# ui/config. If FygoOS kept that file, put back the entry of the package. Not
+# worth failing the update: FygoOS does not read the file to open the icon.
+ui="${TRIM_APPDEST}/ui/config"
+if grep -q '"type": "url"' "$ui" 2>/dev/null; then
+  entry="$(sed 's|"type": "url", "protocol": "http", "port": "[0-9]*",|"type": "iframe",\n      "protocol": "",\n      "gatewayPrefix": "/app/speedtest",\n      "gatewaySocket": "app.sock",\n     |' "$ui")" \
+    && (TRIM_TEMP_LOGFILE=/dev/stderr; safe_write "$ui" <<< "$entry")
+fi
 exit 0
