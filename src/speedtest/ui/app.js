@@ -543,6 +543,8 @@
   function filtered() {
     return (ui.history || []).filter(function (r) { return ui.histProvider === "all" || r.provider === ui.histProvider; });
   }
+  // The roles of the table are written out: on a narrow screen its parts are not
+  // displayed as a table, which would remove them.
   function historyPage() {
     var list = filtered(), ok = list.filter(function (r) { return !r.error; });
     function avg(f) { return ok.length ? ok.reduce(function (s, r) { return s + f(r); }, 0) / ok.length : 0; }
@@ -561,12 +563,15 @@
     var low = slow();
     var rows = list.slice().reverse().map(function (r) {
       var fail = !!r.error;
-      return '<tr data-key="' + esc(r.id) + '"><td class="num">' + esc(date(r.time)) + "</td><td>" + esc(NAMES[r.provider] || r.provider) + '</td><td class="srv" title="' +
+      return '<tr role="row"' + (fail ? ' class="fail"' : "") + ' data-key="' + esc(r.id) + '"><td role="cell" class="num">' + esc(date(r.time)) +
+        '</td><td role="cell">' + esc(NAMES[r.provider] || r.provider) + '</td><td role="cell" class="srv" title="' +
         esc(r.server) + '">' + esc(r.server || "—") + "</td>" +
         (fail
-          ? '<td class="r bad" title="' + esc(failure(r).text) + '"><b>Failed</b></td><td class="r muted">—</td><td class="r muted">—</td>'
-          : '<td class="r num' + (low[r.id] ? ' bad" title="' + SLOW : "") + '"><b>' + mbps(r.down) + '</b></td><td class="r num"><b>' + mbps(r.up) + '</b></td><td class="r num">' + ms(r.ping) + " ms</td>") +
-        '<td class="muted">' + (r.trigger === "auto" ? "Auto" : "Manual") + "</td></tr>";
+          ? '<td role="cell" class="r bad" title="' + esc(failure(r).text) + '"><b>Failed</b><span class="why">' + esc(failure(r).short) +
+            '</span></td><td role="cell" class="r muted">—</td><td role="cell" class="r muted">—</td>'
+          : '<td role="cell" class="r num' + (low[r.id] ? ' bad" title="' + SLOW : "") + '"><b>' + mbps(r.down) + "</b>" + (low[r.id] ? '<span class="why">Slow</span>' : "") +
+            '</td><td role="cell" class="r num"><b>' + mbps(r.up) + '</b></td><td role="cell" class="r num">' + ms(r.ping) + " ms</td>") +
+        '<td role="cell" class="muted">' + (r.trigger === "auto" ? "Auto" : "Manual") + "</td></tr>";
     }).join("");
     var never = !Object.keys(state.last).length;
     var none = never ? "No tests yet." + (state.canEdit ? " Run your first test." : "")
@@ -575,9 +580,9 @@
       ? '<div class="empty" role="alert">Could not load the history.<button type="button" class="btn" data-action="retry"' +
         (ui.historyKey ? "" : ' aria-disabled="true"') + ">Try again</button></div>"
       : ui.history === null ? "" : list.length
-      ? '<table><thead><tr><th scope="col" style="width:20%">Date</th><th scope="col" style="width:12%">Provider</th><th scope="col" style="width:22%">Server</th>' +
-        '<th scope="col" class="r" style="width:13%">Down</th><th scope="col" class="r" style="width:13%">Up</th><th scope="col" class="r" style="width:10%">Ping</th>' +
-        '<th scope="col" style="width:10%">Run</th></tr></thead><tbody>' + rows + "</tbody></table>"
+      ? '<table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" style="width:20%">Date</th><th role="columnheader" scope="col" style="width:12%">Provider</th><th role="columnheader" scope="col" style="width:22%">Server</th>' +
+        '<th role="columnheader" scope="col" class="r" style="width:13%">Down</th><th role="columnheader" scope="col" class="r" style="width:13%">Up</th><th role="columnheader" scope="col" class="r" style="width:10%">Ping</th>' +
+        '<th role="columnheader" scope="col" style="width:10%">Run</th></tr></thead><tbody role="rowgroup">' + rows + "</tbody></table>"
       : '<div class="empty">' + none + "</div>") + "</section>";
     var right = seg("histprovider", [["all", "All"], ["cloudflare", "Cloudflare"], ["iperf3", "iperf3"]], ui.histProvider, "Provider") +
       seg("histdays", [[7, "7d"], [30, "30d"], [90, "90d"]], ui.histDays, "Range") +

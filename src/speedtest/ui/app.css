@@ -154,6 +154,7 @@ tbody tr:last-child td { border-bottom: 0; }
 td.r, th.r { text-align: right; }
 td b { font-weight: 600; }
 td.srv { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.why { display: none; } /* only on narrow screens: elsewhere it is a tooltip */
 
 /* Schedule */
 .two { flex-grow: 1; min-height: 0; display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
@@ -308,6 +309,32 @@ pre .c { color: var(--muted); }
   .stat:not(.pingcard) > div > div:last-child { grid-column: 1 / -1; }
   .stat:not(.pingcard) .tint { width: 28px; height: 28px; border-radius: 8px; }
   .stat:not(.pingcard) .tint svg { width: 16px; height: 16px; }
+}
+
+/* One column: each test of the history is two lines instead of a table row. */
+@media (max-width: 820.98px) {
+  .tablecard { flex: none; overflow: visible; }
+  table, tbody, td { display: block; }
+  thead { position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  tr:last-child { border-bottom: 0; }
+  td { height: auto; padding: 0; border: 0; }
+  td:nth-child(1) { order: 1; flex: 1 0 calc(100% - 152px); font-weight: 500; }
+  td:nth-child(4) { order: 2; width: 68px; }
+  td:nth-child(5) { order: 3; width: 68px; }
+  td:nth-child(2) { order: 4; color: var(--muted); }
+  td:nth-child(3) { order: 5; flex: 1 1 0; min-width: 0; max-width: none; color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
+  td:nth-child(6) { order: 6; }
+  td:nth-child(7) { order: 7; }
+  td:nth-child(4)::before { content: "\2193\00a0"; color: var(--accent-text); }
+  td:nth-child(5)::before { content: "\2191\00a0"; color: var(--up); }
+  .fail td:nth-child(4) { width: 144px; }
+  .fail td:nth-child(4)::before { content: none; }
+  .fail td:nth-child(5), .fail td:nth-child(6) { display: none; }
+  .why { display: block; font-size: 11px; line-height: 14px; }
+  .fail .why { font-size: 12px; line-height: 16px; color: var(--muted); }
+  .empty { height: auto; min-height: 160px; padding: 16px; flex-wrap: wrap; text-align: center; }
+  .empty.lost { height: 100%; }
 }
 
 /* A phone: controls on the whole width. */
