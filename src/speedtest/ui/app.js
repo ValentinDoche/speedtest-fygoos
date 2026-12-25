@@ -127,6 +127,7 @@
     ui.list = { id: id, at: i < 0 || ui.custom === id ? state.iperfPresets.length : i };
     render();
     combo(id).focus();
+    if (window.matchMedia && window.matchMedia("(max-width: 1099.98px)").matches) document.getElementById("servers").scrollIntoView({ block: "nearest" });
   }
   function closeList() { if (ui.list) { ui.list = null; render(); } }
   function choose(i) {
@@ -507,8 +508,8 @@
       esc(end || (moving ? name + " " + big + " Mbps" : name)) + '"><path d="' + ARC + '" fill="none" stroke="var(--track)" stroke-width="16" stroke-linecap="round"></path>' +
       '<path id="arc" d="' + ARC + '" fill="none" stroke="' + color + '" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="' +
       dash() + '" visibility="' + (gauge.pct ? "visible" : "hidden") + '"></path></svg><div class="val' + (end ? " end" : "") + '"><div class="big num" id="rate">' + big + "</div>" +
-      (end ? "" : '<div class="muted" style="margin-top:6px;font-weight:500">' + (name === "Ping" ? "Ping" : "Mbps · " + name) + "</div>") + "</div>" +
-      '<span class="scale num" style="left:44px">0</span><span class="scale num" style="right:30px">' + scale + "</span></div>";
+      (end ? "" : '<div class="muted unit">' + (name === "Ping" ? "Ping" : "Mbps · " + name) + "</div>") + "</div>" +
+      '<span class="scale num from">0</span><span class="scale num to">' + scale + "</span></div>";
 
     function stat(kind, label, v, unit) {
       var has = v !== null && v !== undefined && v !== 0;
@@ -524,7 +525,7 @@
     if (moved === "download") downV = mbps(gauge.rate);
     if (moved === "upload") upV = mbps(gauge.rate);
     var stats = '<div class="stats">' + stat("down", "Download", downV, "Mbps") + stat("up", "Upload", upV, "Mbps") +
-      '<section class="card stat pingcard"><div style="display:flex;align-items:center;gap:16px"><span class="tint ping">' + icon("metrics", 22, 2) +
+      '<section class="card stat pingcard"><div class="pair"><span class="tint ping">' + icon("metrics", 22, 2) +
       '</span><div><div class="lbl">Ping</div><div><span class="v num' + (d.ping ? "" : " wait") + '">' + (d.ping ? ms(d.ping) : "—") +
       '</span><span class="u">ms</span></div></div></div><div><div class="lbl">Jitter</div><div><span class="v num' + (d.ping ? "" : " wait") + '">' +
       (d.ping ? ms(d.jitter) : "—") + '</span><span class="u">ms</span></div></div></section>' +
@@ -722,7 +723,7 @@
     var previewCard = '<section class="card codecard"><div class="lbl">Preview</div><pre class="mono">' +
       (preview || '<span class="c"># Open from the FygoOS desktop to see the preview.</span>') + "</pre></section>";
     return top("Metrics", '<span class="mono" style="font-weight:600;font-size:14px">/metrics</span>' + sw("metrics", m.on, "/metrics endpoint", edit)) +
-      content('<div class="two' + (m.on ? "" : " off") + '" style="grid-template-columns:1fr 1.1fr">' +
+      content('<div class="two metrics' + (m.on ? "" : " off") + '">' +
       '<div class="mcol">' + endpoint + ymlCard + "</div>" + previewCard + "</div>");
   }
   // copyTexts: what each copy button copies, and the prometheus.yml block as

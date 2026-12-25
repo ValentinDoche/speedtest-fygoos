@@ -106,7 +106,10 @@ svg { flex-shrink: 0; }
 .gauge .big { font-size: 48px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
 .gauge .end { top: 108px; }
 .gauge .end .big { font-size: 40px; letter-spacing: -0.01em; }
+.gauge .unit { margin-top: 6px; font-weight: 500; }
 .gauge .scale { position: absolute; bottom: 0; font-size: 12px; color: var(--muted); }
+.gauge .from { left: 44px; }
+.gauge .to { right: 30px; }
 .controls { align-self: stretch; margin: 0 -22px; padding: 14px 22px 10px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
 .controls .combo { flex: 1 1 0; max-width: 220px; }
 .controls .combo .select, .controls .combo .input { padding-left: 10px; font-size: 13px; }
@@ -122,6 +125,7 @@ svg { flex-shrink: 0; }
 .stat .v.wait { color: var(--muted); }
 .stat .u { color: var(--muted); font-weight: 500; margin-left: 6px; }
 .pingcard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pingcard > .pair { display: flex; align-items: center; gap: 16px; }
 .pingcard > div + div { padding-left: 20px; border-left: 1px solid var(--line); }
 .isp { height: 68px; flex-shrink: 0; padding: 0 20px; display: grid; grid-template-columns: minmax(0, 0.65fr) minmax(0, 0.95fr) minmax(0, 1.4fr); align-items: center; gap: 12px; font-size: 13px; }
 .isp b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -170,6 +174,7 @@ td.srv { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .form.off > .row:has(.list) { opacity: 1; } /* else the list is see-through, under the next rows */
 
 /* Metrics */
+.two.metrics { grid-template-columns: 1fr 1.1fr; }
 .mcol { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
 .endpoint { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; flex-shrink: 0; }
 .line { display: flex; align-items: center; gap: 10px; }
@@ -180,9 +185,207 @@ pre .c { color: var(--muted); }
 .okdot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex-shrink: 0; }
 .okdot.idle { background: var(--off); }
 
-@media (max-width: 860px) {
-  .test, .two { grid-template-columns: minmax(0, 1fr); overflow: auto; }
-  .content { overflow: auto; }
-  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
+
+/* Other sizes than the default window of FygoOS (1100 x 596), where none of
+   the queries below may match. The order matters: each block refines those
+   above it. */
+
+/* The gauge follows --g, its width. */
+@media (max-width: 1099.98px) {
+  .gauge { width: var(--g); height: calc(var(--g) * 262 / 300); }
+  .gauge svg { width: 100%; height: 100%; }
+  .gauge .val { top: calc(var(--g) * 92 / 300); }
+  .gauge .big { font-size: calc(var(--g) * 48 / 300); }
+  .gauge .end { top: calc(var(--g) * 108 / 300); }
+  .gauge .end .big { font-size: calc(var(--g) * 40 / 300); }
+  .gauge .from { left: calc(var(--g) * 44 / 300); }
+  .gauge .to { right: calc(var(--g) * 30 / 300); }
+}
+
+/* Smaller than the default window: .main scrolls, cards are as high as their content. */
+@media (max-width: 1099.98px) {
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .side { width: calc(64px + env(safe-area-inset-left)); padding-left: env(safe-area-inset-left); }
+  .main { overflow: hidden auto; overscroll-behavior: contain; scroll-padding-top: 60px; padding-right: env(safe-area-inset-right); }
+  .top { position: sticky; top: 0; z-index: 6; background: var(--bg); }
+  .content { flex: 1 0 auto; min-height: 0; overflow: visible; }
+  .notices:has(.notice.bad) { position: sticky; top: 60px; z-index: 5; background: var(--bg); }
+  .list { max-width: 100%; max-height: 320px; overflow-y: auto; }
+  .opt .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+  .test, .two { flex: 1 0 auto; }
+  .gaugecard, .form, .stats, .col, .mcol { min-height: auto; overflow: visible; }
+  .gauge { --g: 300px; }
+  .steps { flex-wrap: wrap; }
+  .note, .notices.many ~ .test .note { white-space: normal; overflow: visible; flex-shrink: 0; }
+  .controls > .grow { display: none; }
+  .controls > .combo, .controls > .btn:not(.primary) { order: 2; flex: 1 1 100%; max-width: none; }
+  .controls .seg.lg button { padding: 0 12px; }
+  .usage { order: 3; text-align: left; }
+  .stat { flex: 1 0 auto; min-height: 84px; }
+  .isp { height: auto; padding: 4px 20px; grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .isp > div { min-height: 32px; padding: 5px 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); }
+  .isp > div:last-child { border-bottom: 0; }
+  .isp span { white-space: nowrap; }
+  .isp b { white-space: normal; overflow-wrap: anywhere; text-align: right; }
+
+  .chartcard { height: auto; }
+  .tablecard { flex: 1 0 180px; }
+  th, td { padding: 0 10px; }
+  td.srv { max-width: 180px; }
+
+  .row { flex-wrap: wrap; padding: 8px 0; gap: 6px 12px; }
+  .row:has(.seg, .combo, .switch) > .k { width: 100%; }
+  .row .combo { width: 100%; max-width: 320px; }
+  .next { height: auto; }
+  .next > .grow { min-height: 12px; }
+  .next .line { flex-wrap: wrap; }
+  .next .cut { white-space: normal; }
+  .runs { flex: 1 0 200px; }
+  .runs li { flex-wrap: wrap; height: auto; padding: 8px 0; gap: 2px 10px; }
+  .runs .when { order: 1; width: auto; flex: 1 0 calc(100% - 84px); }
+  .runs .chip { order: 2; }
+  .runs li > .grow { order: 3; }
+  .runs li > .muted:not(.when) { order: 4; }
+
+  .two.metrics { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+  .endpoint .line { flex-wrap: wrap; }
+  .field { flex: 1 1 80px; height: auto; min-height: 36px; padding: 6px 12px; white-space: normal; overflow-wrap: anywhere; }
+  .line > .k ~ .field { height: 36px; white-space: nowrap; overflow-wrap: normal; } /* the masked token */
+  .codecard { min-height: auto; }
+  pre { overscroll-behavior-x: contain; }
+  .codecard pre { flex: 1 1 0; min-height: 200px; overflow: auto; }
+}
+
+/* One column. */
+@media (max-width: 820.98px) {
+  .top { height: auto; min-height: 52px; flex-wrap: wrap; gap: 4px 8px; padding: 4px 12px; }
+  .main { scroll-padding-top: 52px; }
+  .content, .content:has(> .notices) { padding: 12px; gap: 12px; }
+  .notices:has(.notice.bad) { top: 52px; }
+  .notice, .notices.many .notice { padding: 8px 12px; }
+  .test, .two, .two.metrics { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+
+  .stats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .stat .v { margin-right: 6px; font-size: 26px; }
+  .stat .u { display: inline-block; margin-left: 0; }
+  .pingcard { padding: 12px 14px; }
+  .pingcard > .pair { gap: 12px; }
+  .pingcard .tint { width: 32px; height: 32px; border-radius: 8px; }
+  .pingcard .tint svg { width: 18px; height: 18px; }
+  .pingcard > div + div { padding-left: 14px; }
+  .isp { padding: 4px 14px; }
+  .isp > div { min-height: 40px; }
+
+  .main[data-key="history"] .top { position: static; }
+  .main[data-key="history"] .top h1 { margin-right: auto; }
+  .main[data-key="history"] .top .grow { order: 1; flex: 0 0 100%; height: 0; }
+  .main[data-key="history"] .top .seg { order: 2; }
+  .main[data-key="history"] .notices { top: 8px; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .kpi { height: auto; padding: 10px 14px; }
+  .kpi .v { font-size: 22px; }
+  .chartcard { padding: 12px 14px; }
+  .legend { gap: 12px; }
+
+  .form { padding: 4px 14px; }
+  .col { display: contents; }
+  .next { order: -1; padding: 14px; }
+  .runs { flex: none; padding: 14px 14px 6px; }
+  .runs ul { overflow: visible; }
+
+  .two.metrics { align-content: start; }
+  .mcol { gap: 12px; }
+  .endpoint, .codecard { padding: 14px; }
+  .codecard pre { flex: none; min-height: 0; }
+}
+@media (min-width: 360px) and (max-width: 820.98px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats > .pingcard, .stats > .isp { grid-column: 1 / -1; }
+  .stat:not(.pingcard) { padding: 12px 14px; display: grid; grid-template-columns: 28px minmax(0, 1fr); align-content: center; gap: 6px 8px; }
+  .stat:not(.pingcard) > div { display: contents; }
+  .stat:not(.pingcard) > div > div:last-child { grid-column: 1 / -1; }
+  .stat:not(.pingcard) .tint { width: 28px; height: 28px; border-radius: 8px; }
+  .stat:not(.pingcard) .tint svg { width: 16px; height: 16px; }
+}
+
+/* A phone: controls on the whole width. */
+@media (max-width: 559.98px) {
+  .main[data-key="history"] .top .seg { flex: 1 1 auto; }
+  .main[data-key="history"] .top .seg button { flex: 1 1 auto; padding: 0 8px; }
+
+  .gauge { --g: 240px; }
+  .gaugecard { padding: 14px 14px 0; }
+  .steps { gap: 6px; }
+  .steps .chip { padding: 0 8px; }
+  .controls { margin: 0 -14px; padding: 12px 14px; }
+  .controls .seg { width: 100%; }
+  .controls .seg.lg button { flex: 1 1 0; }
+  .controls > .combo, .controls > .btn:not(.primary) { order: 1; }
+  .controls .primary { order: 2; flex: 1 1 100%; height: 48px; margin-left: 0; }
+
+  .row .combo { max-width: none; }
+  .row .seg { width: 100%; }
+  .row .seg button, .line .seg button { flex: 1 1 auto; }
+  .seg[aria-label="Interval"] { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .seg[aria-label="Interval"] button { padding: 0 4px; }
+  .row .switch ~ .select { flex: 1 1 0; max-width: 140px; }
+  .row.keep .select { flex: 1 1 0; max-width: 220px; }
+  .line .seg { flex: 1 1 0; }
+}
+@media (max-width: 559.98px) and (max-height: 640px) { .gauge { --g: 180px; } .gauge .unit { margin-top: 2px; } }
+@media (max-width: 359.98px) {
+  .top > .chip { display: none; } /* the message under it says the same */
+  .seg[aria-label="Interval"] { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* Navigation at the bottom, with labels. Not on a phone in landscape. */
+@media (max-width: 559.98px), (max-width: 820.98px) and (min-height: 480.02px) {
+  .st { flex-direction: column-reverse; }
+  .main { flex: 1 1 0; min-height: 0; }
+  .side { width: 100%; flex-direction: row; gap: 4px; padding: 4px 8px max(10px, env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); }
+  .side .logo, .side .grow { display: none; }
+  .side a { flex: 1 1 0; height: 48px; flex-direction: column; gap: 2px; text-decoration: none; }
+  .side a::after { content: attr(aria-label); font-size: 11px; line-height: 14px; font-weight: 500; }
+  /* The dot of the automatic runs goes to the Schedule icon. */
+  .side .dot { position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .side:has(.dot.on) a[href="#schedule"] { position: relative; }
+  .side:has(.dot.on) a[href="#schedule"]::before { content: ""; position: absolute; top: 5px; left: calc(50% + 9px); width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+}
+
+/* A phone in landscape. */
+@media (min-width: 560px) and (max-width: 1099.98px) and (max-height: 480px) {
+  .side { padding-top: 8px; padding-bottom: 8px; gap: 4px; overflow-y: auto; }
+  .side a, .side .dot { flex-shrink: 0; }
+  .side .logo { display: none; }
+  .top { position: static; height: auto; min-height: 48px; padding: 4px 16px; }
+  .main { scroll-padding-top: 0; }
+  .content, .content:has(> .notices) { padding: 12px 16px; }
+  .notices:has(.notice.bad) { top: 8px; }
+  .test, .two { align-items: start; } /* else Start goes down with the height of the results */
+  .gauge { --g: 180px; }
+  .gauge .unit { margin-top: 2px; }
+  .gaugecard { padding: 12px 16px 0; }
+  .controls { margin: 0 -16px; padding: 12px 16px 10px; }
+  .tablecard, .runs { flex: none; }
+  .runs ul { overflow: visible; }
+  .codecard pre { flex: none; min-height: 0; }
+}
+
+/* Targets of 44 px for a finger. */
+@media (max-width: 820.98px), (max-width: 1099.98px) and (pointer: coarse), (min-width: 560px) and (max-width: 1099.98px) and (max-height: 480px) {
+  button { touch-action: manipulation; }
+  .btn, .btn.sm, .input, .select, .controls .btn, .controls .select, .controls .input { height: 44px; }
+  .btn.icon { width: 44px; }
+  .input, .select, .controls .combo .select, .controls .combo .input { font-size: 16px; } /* under 16 px, iOS zooms on focus */
+  .seg { padding: 2px; }
+  .seg button, .seg.lg button { height: 44px; min-width: 44px; }
+  .opt { height: 44px; }
+  .combo .arrow { top: 0; right: 0; bottom: 0; width: 44px; }
+  .combo .input { padding-right: 48px; }
+  .switch::before { content: ""; position: absolute; inset: -10px 0; }
+  .field { min-height: 44px; }
+  .line > .k ~ .field { height: 44px; }
+}
+@media (max-width: 559.98px) { .controls .primary { height: 48px; } }
