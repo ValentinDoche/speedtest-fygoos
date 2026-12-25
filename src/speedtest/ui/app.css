@@ -367,7 +367,11 @@ pre .c { color: var(--muted); }
   .row.keep .select { flex: 1 1 0; max-width: 220px; }
   .line .seg { flex: 1 1 0; }
 }
-@media (max-width: 559.98px) and (max-height: 640px) { .gauge { --g: 180px; } .gauge .unit { margin-top: 2px; } }
+@media (max-width: 559.98px) and (max-height: 640px) {
+  .gauge { --g: 180px; }
+  .gauge .unit { margin-top: 2px; }
+  .note.bad ~ .gauge { --g: 140px; } /* the message takes the height: Start stays in view */
+}
 @media (max-width: 359.98px) {
   .top > .chip { display: none; } /* the message under it says the same */
   .seg[aria-label="Interval"] { grid-template-columns: repeat(3, 1fr); }
@@ -399,6 +403,7 @@ pre .c { color: var(--muted); }
   .test, .two { align-items: start; } /* else Start goes down with the height of the results */
   .gauge { --g: 180px; }
   .gauge .unit { margin-top: 2px; }
+  .note.bad ~ .gauge { --g: 140px; }
   .gaugecard { padding: 12px 16px 0; }
   .controls { margin: 0 -16px; padding: 12px 16px 10px; }
   .tablecard, .runs { flex: none; }
