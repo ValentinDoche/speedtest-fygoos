@@ -28,7 +28,8 @@ Speedtest for FygoOS (fnOS): internet speed tests from the NAS with Cloudflare a
 
 ## Scripts and forms
 
-- `$TRIM_PKGVAR/settings`: `port_access=`, `port=`, `open_mode=window|tab`, written by `write_settings` (`cmd/common`) from `install_callback` and `config_callback`, re-read by the server every 5 s. `write_entry` rewrites `${TRIM_APPDEST}/ui/config`; `upgrade_callback` calls it again. A browser tab goes through the port, so it is view-only.
+- `$TRIM_PKGVAR/settings`: `port_access=`, `port=`, written by `write_settings` (`cmd/common`) from `install_callback` and `config_callback`, re-read by the server every 5 s. Other lines are ignored, such as the `open_mode=` of 1.2.1-1 and earlier.
+- The desktop icon always opens the FygoOS window: `package/app/ui/config` is shipped as is and no script rewrites it. FygoOS keeps the entry of the install or update and does not read `ui/config` again when it changes (seen on 1.2.1202 with the Sonarr package), so a setting cannot change what the icon opens.
 - The scripts may run as root: `safe_write` refuses a symlinked target, writes a temp file in the same folder, then `mv -f`.
 - `start` removes a stale `app.sock` and succeeds only when the socket exists and the process is our binary.
 - Uninstall with "Delete it": in the shared folder, only `config.json`, `config.json.bad`, `results.jsonl` and their temporary files (name + digits), never the folder or the user's files. `TRIM_PKGVAR` is emptied. Paths are resolved and must be inside `/vol*/` or `/var/apps/<app>/`. A failure is a message on stderr, exit code 0. Any new file written in the shared folder must be added to the list in `package/cmd/uninstall_callback`.

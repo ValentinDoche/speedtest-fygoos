@@ -25,6 +25,7 @@ trap cleanup EXIT
 
 mkdir -p "$W/pkg" "$W/app" "$W/var"
 tar -xzf "$PKG" -C "$W/pkg" && tar -xzf "$W/pkg/app.tgz" -C "$W/app" || { echo "FAIL cannot extract $PKG"; exit 1; }
+cp "$W/app/ui/config" "$W/entry" # as shipped: no script may change it
 export TRIM_APPDEST="$W/app" TRIM_PKGVAR="$W/var" TRIM_TEMP_LOGFILE="$W/err" TRIM_APPNAME="$APP"
 if [ -n "$SHARE" ]; then
   mkdir -p "$W/share/$SHARE"
@@ -44,17 +45,28 @@ check "socket answers" "$OK" "$(sock "http://x$PREFIX/")"
 check "localhost port answers" "$OK" "$(code "http://127.0.0.1:$PORT$PREFIX/")"
 check "LAN blocked" 000 "$(code "http://$lan:$PORT$PREFIX/")"
 check "CSP header" 1 "$(curl -s -m 5 -o /dev/null -D - -H 'Accept: text/html' --unix-socket "$W/app/app.sock" "http://x$PREFIX/" | grep -ci '^content-security-policy:')"
-check "desktop entry is a window" 1 "$(grep -c '"type": "iframe"' "$W/app/ui/config")"
+entry() { grep -q '"type": "iframe"' "$W/app/ui/config" && cmp -s "$W/entry" "$W/app/ui/config" && echo window || echo changed; }
+check "desktop entry is a window" window "$(entry)"
 
-check "External access on" 0 "$(wizard_port=$PORT wizard_port_access=true wizard_open_mode=tab cmd config_callback)"
+check "External access on" 0 "$(wizard_port=$PORT wizard_port_access=true cmd config_callback)"
 sleep 6
 check "LAN open" "$OK" "$(code "http://$lan:$PORT$PREFIX/")"
-check "desktop entry is a tab" 1 "$(grep -c '"type": "url"' "$W/app/ui/config")"
+check "desktop entry still a window" window "$(entry)"
 
-check "External access off" 0 "$(wizard_port=$PORT wizard_port_access=false wizard_open_mode=tab cmd config_callback)"
+check "External access off" 0 "$(wizard_port=$PORT wizard_port_access=false cmd config_callback)"
 sleep 6
 check "LAN closed again" 000 "$(code "http://$lan:$PORT$PREFIX/")"
-check "desktop entry back to window" 1 "$(grep -c '"type": "iframe"' "$W/app/ui/config")"
+
+# Settings of 1.2.1-1 and earlier, with the browser tab that no longer exists.
+old_settings() { printf 'port_access=true\nport=%s\nopen_mode=tab\n' "$PORT" > "$W/var/settings"; }
+old_settings
+sleep 6
+check "old settings: LAN open" "$OK" "$(code "http://$lan:$PORT$PREFIX/")"
+check "old settings: saved again" 0 "$(wizard_port=$PORT wizard_port_access=false wizard_open_mode=tab cmd config_callback)"
+check "old settings: open_mode gone" 0 "$(grep -c open_mode "$W/var/settings")"
+check "old settings: desktop entry is a window" window "$(entry)"
+sleep 6
+check "old settings: LAN closed again" 000 "$(code "http://$lan:$PORT$PREFIX/")"
 
 check "port 80 refused" 1 "$(wizard_port=80 cmd config_callback)"
 echo keep > "$W/target"
@@ -130,13 +142,16 @@ check "port in use: settings unchanged" "port=$PORT" "$(grep '^port=' "$W/var/se
 kill "$other" && wait "$other" 2>/dev/null
 other=""
 
-# Upgrade: the new package brings the default desktop entry.
-check "tab chosen before the upgrade" 0 "$(wizard_port=$PORT wizard_port_access=true wizard_open_mode=tab cmd config_callback)"
+# Upgrade from a version where the browser tab was chosen: its settings and its
+# desktop entry are there, then the new package brings its own entry.
+old_settings
+printf '{ ".url": { "speedtest.main": { "type": "url", "port": "%s" } } }\n' "$PORT" > "$W/app/ui/config"
+check "entry of the old version is a tab" changed "$(entry)"
 tar -xzf "$W/pkg/app.tgz" -C "$W/app"
-check "entry of the new package is a window" 1 "$(grep -c '"type": "iframe"' "$W/app/ui/config")"
 check upgrade_callback 0 "$(cmd upgrade_callback)"
-check "upgrade keeps the browser tab" 1 "$(grep -c '"type": "url"' "$W/app/ui/config")"
-check "upgrade keeps the port" 1 "$(grep -c "\"port\": \"$PORT\"" "$W/app/ui/config")"
+check "upgrade: desktop entry is a window" window "$(entry)"
+check "upgrade keeps the port" "port=$PORT" "$(grep '^port=' "$W/var/settings")"
+check "upgrade keeps External access" "port_access=true" "$(grep '^port_access=' "$W/var/settings")"
 
 check stop 0 "$(cmd main stop)"
 check "status after stop" 3 "$(cmd main status)"
