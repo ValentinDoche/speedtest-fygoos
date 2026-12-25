@@ -443,8 +443,12 @@ pre .c { color: var(--muted); }
   .stat .v { font-size: 40px; }
   .stat .tint { width: 56px; height: 56px; }
   .stat .tint svg { width: 28px; height: 28px; }
-  .isp { grid-template-columns: minmax(80px, 1fr) fit-content(50%) fit-content(33%); gap: 20px; font-size: 14px; }
-  .isp > div { min-width: 0; }
+  /* As wide as their text, the server takes the rest. Too long: the ISP is cut first, the server last. */
+  .isp { display: flex; gap: 20px; font-size: 14px; }
+  .isp > div { flex: 0 1 auto; min-width: 60px; }
+  .isp > div:first-child { flex-shrink: 1000000; }
+  .isp > div:nth-child(2) { flex-shrink: 1000; }
+  .isp > div:last-child { flex-grow: 1; }
   .kpi { height: 84px; }
   .kpi .v { font-size: 28px; }
   th, td { padding: 0 20px; }
