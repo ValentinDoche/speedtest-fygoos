@@ -204,6 +204,13 @@ pre .c { color: var(--muted); }
   .gauge .to { right: calc(var(--g) * 30 / 300); }
 }
 
+/* The labels of the scale stay under the ends of the arc (248 of the 300 of --g). */
+@media (max-width: 1099.98px) {
+  .gauge { height: calc(var(--g) * 248 / 300 + 14px); }
+  .gauge svg { height: calc(var(--g) * 262 / 300); }
+  .gauge .scale { line-height: 14px; }
+}
+
 /* Smaller than the default window: .main scrolls, cards are as high as their content. */
 @media (max-width: 1099.98px) {
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
