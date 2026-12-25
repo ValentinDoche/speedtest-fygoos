@@ -1,9 +1,10 @@
 # Changelog
 
-## 1.2.2-1
+## 1.2.2-2
 
 ### Fixes
 
+- An update no longer turns External access off or resets the port. ([23c25c9](https://github.com/ValentinDoche/speedtest-fygoos/commit/23c25c9))
 - The option "Desktop icon opens" is removed: FygoOS did not apply the browser tab choice, so the desktop icon always opens the FygoOS window. The port stays usable in a browser with External access. ([4ff36dd](https://github.com/ValentinDoche/speedtest-fygoos/commit/4ff36dd))
 
 ## 1.2.1-1
