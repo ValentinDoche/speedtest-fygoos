@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.0-1
+
+### Features
+
+- The app fits phones, tablets and small windows: the page scrolls, in one column with the navigation at the bottom when the screen is narrow, and the buttons are large enough for a finger. ([db3ba4f](https://github.com/ValentinDoche/speedtest-fygoos/commit/db3ba4f))
+- On small screens, the gauge gets smaller under an error message, so that Start stays in view. ([b67b6ab](https://github.com/ValentinDoche/speedtest-fygoos/commit/b67b6ab))
+- On narrow screens, the history shows each test on two lines instead of a table row. ([571a1df](https://github.com/ValentinDoche/speedtest-fygoos/commit/571a1df))
+- Below 1100 px, the history writes the reason of a failure, the "Slow" mark and the whole server name in the list, not only in a tooltip. ([6ef7275](https://github.com/ValentinDoche/speedtest-fygoos/commit/6ef7275))
+- In a large or maximized window, the gauge, the chart and the numbers grow, up to 1600 px wide. ([a34e039](https://github.com/ValentinDoche/speedtest-fygoos/commit/a34e039))
+- In a large window, the server name uses the room left by the ISP and the public IP. ([3628934](https://github.com/ValentinDoche/speedtest-fygoos/commit/3628934))
+- Below 1100 px, the scrollbars follow the light or dark theme. ([d6cf82f](https://github.com/ValentinDoche/speedtest-fygoos/commit/d6cf82f))
+- Below 1100 px, the labels of the gauge scale stay clear of the arc. ([7fe0f54](https://github.com/ValentinDoche/speedtest-fygoos/commit/7fe0f54))
+- In one column, the Schedule page starts with the next run, and the keyboard follows the order on the screen. ([631834c](https://github.com/ValentinDoche/speedtest-fygoos/commit/631834c))
+
+### Fixes
+
+- Switching page no longer adds a step to the back button: the back arrow of the FygoOS mobile app leaves the app. ([cf73c82](https://github.com/ValentinDoche/speedtest-fygoos/commit/cf73c82))
+
+### Core
+
+- gateway-fygoos 1.3.0: a page that reloads by itself while an app does not answer (Speedtest has its own server and does not use it). ([4eb643d](https://github.com/ValentinDoche/speedtest-fygoos/commit/4eb643d))
+
 ## 1.1.3-1
 
 ### Fixes
