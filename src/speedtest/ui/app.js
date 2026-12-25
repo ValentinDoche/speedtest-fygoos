@@ -779,6 +779,14 @@
   function sched(patch) {
     return settings(function () { return { schedule: Object.assign({}, state.config.schedule, patch) }; });
   }
+  // Another page takes the place of the current one in the browser history: the
+  // back button of the FygoOS mobile app leaves the app, not the page.
+  app.addEventListener("click", function (e) {
+    var a = e.target.closest(".side a");
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // new tab or window
+    e.preventDefault();
+    location.replace(a.getAttribute("href"));
+  });
   app.addEventListener("click", function (e) {
     var el = e.target.closest("[data-action]");
     if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
