@@ -18,7 +18,7 @@ Speedtest for FygoOS (fnOS): internet speed tests from the NAS with Cloudflare a
 - Never change the gateway-fygoos sources from here; report what the gateway lacks.
 - UI design: Claude Design canvas https://claude.ai/artifact/1JJvcH5PRiaatm9oq34Kq4 (approved; the default window, light and dark).
 - UI sizes: 1100×596 is the default and minimum size of the FygoOS desktop window. There nothing scrolls at page level and the render must not change: every responsive rule of `app.css` is in a media query that does not match at exactly that size. Maximized window: the gauge and the chart grow from 1100×700, the numbers and columns from 1400×700; content capped at 1600 px. Below 1100 px the page scrolls; one column from 820 px down, with the navigation at the bottom (on the left on a phone in landscape); phone layout under 560 px.
-- The app is also opened from the FygoOS mobile app. Its back button must leave the app, so the navigation uses `location.replace`, which adds no history entry.
+- The app is also opened from the FygoOS mobile app. Its back button must leave the app, so a change of page adds no history entry; its webview must not reload the document, so the browser is not asked to navigate (no `location.replace`): a click on a navigation link calls `history.replaceState`, then renders the page. `hashchange` only handles an address changed by hand.
 
 ## Manifest
 

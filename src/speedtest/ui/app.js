@@ -779,13 +779,22 @@
   function sched(patch) {
     return settings(function () { return { schedule: Object.assign({}, state.config.schedule, patch) }; });
   }
+  function pageChanged() {
+    ui.error = ""; ui.schedServer = null; ui.confirm = ""; ui.list = null; ui.custom = "";
+    if (page() === "metrics") loadPreview();
+    render();
+  }
   // Another page takes the place of the current one in the browser history: the
-  // back button of the FygoOS mobile app leaves the app, not the page.
+  // back button of the FygoOS mobile app leaves the app, not the page. The
+  // browser is not asked to navigate: the webview of that app could reload.
   app.addEventListener("click", function (e) {
     var a = e.target.closest(".side a");
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // new tab or window
     e.preventDefault();
-    location.replace(a.getAttribute("href"));
+    var href = a.getAttribute("href");
+    if (href === location.hash) return;
+    history.replaceState(null, "", href); // no hashchange event
+    pageChanged();
   });
   app.addEventListener("click", function (e) {
     var el = e.target.closest("[data-action]");
@@ -871,7 +880,7 @@
     else if (a === "keep") settings({ keepDays: +v });
     else if (a === "schedserver") sched({ iperfServer: v });
   });
-  window.addEventListener("hashchange", function () { ui.error = ""; ui.schedServer = null; ui.confirm = ""; ui.list = null; ui.custom = ""; if (page() === "metrics") loadPreview(); render(); });
+  window.addEventListener("hashchange", pageChanged); // the address was edited
   if (narrow.addEventListener) narrow.addEventListener("change", function () { render(); }); // the order of the cards of Schedule
   window.addEventListener("resize", function () { if (state) drawChart(); });
   setInterval(function () { if (page() === "metrics") loadPreview(); }, 10000);
