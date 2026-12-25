@@ -213,7 +213,8 @@ pre .c { color: var(--muted); }
 
 /* Smaller than the default window: .main scrolls, cards are as high as their content. */
 @media (max-width: 1099.98px) {
-  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; color-scheme: light; }
+  html.dark { color-scheme: dark; }
   .side { width: calc(64px + env(safe-area-inset-left)); padding-left: env(safe-area-inset-left); }
   .main { overflow: hidden auto; overscroll-behavior: contain; scroll-padding-top: 60px; padding-right: env(safe-area-inset-right); }
   .top { position: sticky; top: 0; z-index: 6; background: var(--bg); }
